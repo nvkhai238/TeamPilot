@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Menu, Moon, Play, Sun } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Menu, Moon, Sun } from 'lucide-react';
 import { OrganizerOverview } from './components/OrganizerOverview.tsx';
-import { SidebarNav } from './components/SidebarNav.tsx';
+import { SidebarNav, STEP_ITEMS } from './components/SidebarNav.tsx';
 import { StepCompetitionAnalysis } from './components/StepCompetitionAnalysis.tsx';
 import { StepExecutionPlan } from './components/StepExecutionPlan.tsx';
 import { StepImportBrief } from './components/StepImportBrief.tsx';
@@ -22,7 +22,6 @@ import type {
 } from './types/teampilot.ts';
 import {
   buildSubmissionChecklistFromAnalysis,
-  computeKanbanProgress,
   computeSkillGapMatrix,
   reconcileTaskAssignments,
 } from './utils/teampilotLogic.ts';
@@ -47,17 +46,6 @@ function loadInitialTheme(): ThemeMode {
   }
 }
 
-const STEP_TITLES: Record<AppStep, string> = {
-  import: '01. Nhập đề bài',
-  analysis: '02. Phân tích đề & Rubric',
-  team: '03. Hồ sơ đội',
-  skillgap: '04. Skill Gap',
-  plan: '05. Kế hoạch & Phân công',
-  kanban: '06. Kanban tiến độ',
-  submission: '07. Checklist nộp bài',
-  organizer: 'Tổng quan BTC (Dữ liệu giả lập)',
-};
-
 function loadInitialState(): TeamPilotWorkspaceState {
   try {
     const autostart = new URLSearchParams(window.location.search).get('autostart') === '1';
@@ -72,6 +60,8 @@ export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
   const [pdfBase64, setPdfBase64] = useState<string | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  const previousStep = useRef(state.activeStep);
 
   const requestRef = useRef<AbortController | null>(null);
   const [pendingAction, setPendingAction] = useState<AiAction | null>(null);
@@ -99,12 +89,26 @@ export default function App() {
     }
   }, [theme]);
 
-  const kanbanProgress = useMemo(() => computeKanbanProgress(state.tasks), [state.tasks]);
+  const stepIndex = STEP_ITEMS.findIndex(({ id }) => id === state.activeStep);
+  const stepCount = STEP_ITEMS.length;
+
+  useEffect(() => {
+    if (previousStep.current === state.activeStep) return;
+    previousStep.current = state.activeStep;
+    mainRef.current?.querySelector('h1')?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [state.activeStep]);
 
   const cancelAiRequest = () => {
     requestRef.current?.abort();
     requestRef.current = null;
     setPendingAction(null);
+  };
+
+  const selectStep = (step: AppStep) => {
+    if (step === state.activeStep) return;
+    cancelAiRequest();
+    setState((prev) => ({ ...prev, activeStep: step }));
   };
 
   const clearWorkspaceInputs = () => {
@@ -291,16 +295,13 @@ export default function App() {
       members: state.members,
       skillGaps: state.skillGaps,
     }, 'tasks', setPlanError, (tasks) => {
-      setState((prev) => ({ ...prev, tasks, planSource: 'ai', activeStep: 'plan' }));
+      setState((prev) => ({ ...prev, tasks, planSource: 'ai' }));
     });
   };
 
   const handleProceedToPlan = () => {
-    if (state.tasks.length > 0) {
-      setState((prev) => ({ ...prev, activeStep: 'plan' }));
-    } else {
-      handleGeneratePlanWithAi();
-    }
+    selectStep('plan');
+    if (!state.tasks.length) handleGeneratePlanWithAi();
   };
 
   const handleTasksChange = (tasks: ExecutionTask[]) => {
@@ -334,7 +335,7 @@ export default function App() {
     <div className="flex min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <SidebarNav
         activeStep={state.activeStep}
-        onSelectStep={(step) => setState((prev) => ({ ...prev, activeStep: step }))}
+        onSelectStep={selectStep}
         hasAnalysis={Boolean(state.analysis)}
         hasMembers={state.members.length > 0}
         hasTasks={state.tasks.length > 0}
@@ -345,79 +346,45 @@ export default function App() {
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Bar Contract: Breadcrumb on left, concise unboxed status + theme toggle + primary CTA on right */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 dark:border-slate-800 dark:bg-slate-900 lg:px-8">
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-2 px-3 py-1.5 sm:gap-x-4 sm:px-6 lg:px-8">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Mở thanh điều hướng"
-              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden"
+              aria-controls="mobile-navigation"
+              aria-expanded={mobileNavOpen}
+              className="rounded-lg p-3 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden"
             >
-              <Menu className="h-5 w-5" />
+              <Menu className="size-5" aria-hidden="true" />
             </button>
-            <div className="flex min-w-0 items-center gap-2 text-sm">
-              <span className="hidden font-semibold text-slate-900 dark:text-slate-100 sm:inline whitespace-nowrap">
-                {state.analysis?.competitionName || 'Không gian làm việc mới'}
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold" title={state.analysis?.competitionName}>
+              {state.analysis?.competitionName || 'TeamPilot'}
+            </span>
+            {state.isDemoMode && (
+              <span className="shrink-0 rounded-md bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                Dữ liệu giả lập
               </span>
-              <span className="hidden text-slate-300 dark:text-slate-600 sm:inline" aria-hidden="true">
-                /
-              </span>
-              <span className="truncate font-medium text-slate-600 dark:text-slate-300">
-                {STEP_TITLES[state.activeStep]}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0">
-            {state.analysis && (
-              <div className="hidden items-center gap-2 text-xs text-slate-500 dark:text-slate-400 md:flex whitespace-nowrap">
-                {state.isDemoMode && <span>Dữ liệu giả lập</span>}
-                {state.isDemoMode && state.tasks.length > 0 && (
-                  <span aria-hidden="true">·</span>
-                )}
-                {state.tasks.length > 0 && (
-                  <span className="font-mono tabular-nums text-slate-700 dark:text-slate-200">
-                    Tiến độ {kanbanProgress.progressPercent}%
-                  </span>
-                )}
+            )}
+            {stepIndex >= 0 && (
+              <div className="order-last flex w-full items-center gap-2 px-1 pb-1 sm:order-none sm:w-auto sm:p-0">
+                <span className="text-xs font-semibold tabular-nums sm:text-sm" aria-hidden="true">Bước {stepIndex + 1}/{stepCount}</span>
+                <progress aria-label="Vị trí trong quy trình" aria-valuetext={`Bước ${stepIndex + 1} trên ${stepCount}`} className="h-2 min-w-0 flex-1 accent-blue-600 sm:w-24 sm:flex-none" value={stepIndex + 1} max={stepCount} />
               </div>
             )}
-
             <button
               type="button"
               onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-              aria-label={theme === 'dark' ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}
+              aria-label="Chế độ tối"
               aria-pressed={theme === 'dark'}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white whitespace-nowrap shrink-0"
+              className="shrink-0 rounded-lg p-3 text-slate-600 hover:bg-slate-100 dark:text-amber-300 dark:hover:bg-slate-800"
             >
-              {theme === 'dark' ? (
-                <>
-                  <Sun className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Chế độ sáng</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="h-3.5 w-3.5 text-slate-600" />
-                  <span>Chế độ tối</span>
-                </>
-              )}
+              {theme === 'dark' ? <Sun className="size-5" aria-hidden="true" /> : <Moon className="size-5" aria-hidden="true" />}
             </button>
-
-            {!state.isDemoMode && state.activeStep !== 'import' && (
-              <button
-                type="button"
-                onClick={() => handleLoadDemo()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
-              >
-                <Play className="h-3.5 w-3.5" />
-                <span>Thử demo HACK@HUSTLY</span>
-              </button>
-            )}
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1200px] flex-1 p-4 sm:p-6 lg:p-8">
+        <main ref={mainRef} className="mx-auto w-full max-w-7xl flex-1 p-4 wrap-anywhere sm:p-6 lg:p-8">
           {state.activeStep === 'import' && (
             <StepImportBrief
               key={importVersion}
@@ -437,7 +404,6 @@ export default function App() {
               errorMessage={briefError}
               onAnalyzeWithAi={handleAnalyzeBrief}
               onLoadDemo={() => handleLoadDemo()}
-              onFallbackToDemo={() => handleLoadDemo()}
             />
           )}
 
@@ -446,7 +412,7 @@ export default function App() {
               analysis={state.analysis}
               onChangeAnalysis={handleAnalysisChange}
               onConfirmConflict={handleConfirmConflict}
-              onNextStep={() => setState((prev) => ({ ...prev, activeStep: 'team' }))}
+              onNextStep={() => selectStep('team')}
             />
           )}
 
@@ -457,7 +423,7 @@ export default function App() {
               planningDays={state.analysis.planningDays}
               isDemoMode={state.isDemoMode}
               onChangeMembers={handleMembersChange}
-              onRunSkillGap={() => setState((prev) => ({ ...prev, activeStep: 'skillgap' }))}
+              onRunSkillGap={() => selectStep('skillgap')}
             />
           )}
 
@@ -469,12 +435,12 @@ export default function App() {
               skillGapSource={state.skillGapSource}
               isLoadingAi={pendingAction === 'skill-gap'}
               aiError={skillGapError}
-              planError={planError}
               hasTasks={state.tasks.length > 0}
-              onFallbackToDemo={state.isDemoMode ? undefined : () => handleLoadDemo(planError ? 'plan' : 'skillgap')}
+              onFallbackToDemo={state.isDemoMode ? undefined : () => handleLoadDemo('skillgap')}
               onRefreshWithAi={handleRefreshSkillGapWithAi}
               onGeneratePlan={handleProceedToPlan}
-              isGeneratingPlan={pendingAction === 'execution-plan'}
+              onEditAnalysis={() => selectStep('analysis')}
+              onEditTeam={() => selectStep('team')}
             />
           )}
 
@@ -489,7 +455,8 @@ export default function App() {
               onFallbackToDemo={state.isDemoMode ? undefined : () => handleLoadDemo('plan')}
               onChangeTasks={handleTasksChange}
               onRegenerateWithAi={handleGeneratePlanWithAi}
-              onNextStep={() => setState((prev) => ({ ...prev, activeStep: 'kanban' }))}
+              onNextStep={() => selectStep('kanban')}
+              onEditTeam={() => selectStep('team')}
             />
           )}
 
@@ -499,9 +466,7 @@ export default function App() {
               members={state.members}
               planningDays={state.analysis.planningDays}
               onChangeTasks={handleTasksChange}
-              onNextStep={() =>
-                setState((prev) => ({ ...prev, activeStep: 'submission' }))
-              }
+              onNextStep={() => selectStep('submission')}
             />
           )}
 

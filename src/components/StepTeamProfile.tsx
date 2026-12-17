@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight, Trash2, UserPlus } from 'lucide-react';
+import { StepHeader } from './StepHeader.tsx';
 import type { RequiredSkill, TeamMember } from '../types/teampilot.ts';
 import { getMemberSkillLevel, normalizeSkillName } from '../utils/teampilotLogic.ts';
 
@@ -99,85 +100,29 @@ export function StepTeamProfile({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <span>{members.length} thành viên</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
-              Quỹ giờ đội: {totalHoursPerDay}h/ngày ({totalSprintCapacity}h trong {planningDays} ngày)
-            </span>
-            {(isDemoMode || members.some((member) => member.isSynthetic)) && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-medium text-amber-700 dark:text-amber-300">Dữ liệu giả lập</span>
-              </>
-            )}
-          </div>
-          <h1 className="mt-1 text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
-            Hồ sơ năng lực & quỹ giờ của đội
-          </h1>
-        </div>
-        <button
-          type="button"
-          onClick={onRunSkillGap}
-          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
-        >
-          <span>Đối chiếu Skill Gap</span>
-          <ArrowRight className="h-4 w-4" />
-        </button>
-      </div>
+      <StepHeader title="Hồ sơ đội" description={
+        members.length > 0 && <>
+          {members.length} thành viên · {totalHoursPerDay} giờ/ngày · {totalSprintCapacity} giờ trong {planningDays} ngày
+          {!isDemoMode && members.some((member) => member.isSynthetic) && ' · Có thành viên giả lập'}
+        </>
+      }>
+        {members.length > 0 && (
+          <button type="button" onClick={onRunSkillGap} className="action-primary">
+            Đối chiếu Skill Gap <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+          </button>
+        )}
+      </StepHeader>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <form onSubmit={handleAddMember} className="grid gap-3 sm:grid-cols-12 sm:items-end">
-          <div className="sm:col-span-4">
-            <label htmlFor="new-member-name" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Tên thành viên giả lập
-            </label>
-            <input
-              id="new-member-name"
-              type="text"
-              value={newMemberName}
-              onChange={(e) => setNewMemberName(e.target.value)}
-              placeholder="Ví dụ: Khánh Linh (Giả lập)"
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-            />
-          </div>
-          <div className="sm:col-span-5">
-            <label htmlFor="new-member-role" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Vai trò mong muốn
-            </label>
-            <input
-              id="new-member-role"
-              type="text"
-              value={newMemberRole}
-              onChange={(e) => setNewMemberRole(e.target.value)}
-              placeholder="Ví dụ: Video & Storytelling"
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-            />
-          </div>
-          <div className="sm:col-span-3">
-            <button
-              type="submit"
-              disabled={!newMemberName.trim()}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
-            >
-              <UserPlus className="h-4 w-4" />
-              <span>Thêm thành viên</span>
-            </button>
-          </div>
-        </form>
-      </section>
-
-      <div className="grid gap-4 md:grid-cols-2">
+      <section className="grid gap-4 md:grid-cols-2" aria-label="Thành viên">
         {members.map((member) => (
           <section
             key={member.id}
-            className="flex flex-col justify-between space-y-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+            aria-label={member.name}
+            className="flex flex-col justify-between space-y-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5"
           >
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-2">
-                <div className="grid flex-1 gap-2 sm:grid-cols-2">
+                <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
                   <div>
                     <label
                       htmlFor={`name-${member.id}`}
@@ -224,7 +169,7 @@ export function StepTeamProfile({
                 </button>
               </div>
 
-              <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/60">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/60">
                 <label htmlFor={`hours-${member.id}`} className="font-medium text-slate-700 dark:text-slate-300">
                   Số giờ rảnh mỗi ngày
                 </label>
@@ -267,33 +212,26 @@ export function StepTeamProfile({
                     return (
                       <div
                         key={id}
-                        className="flex items-center justify-between gap-2 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm"
                       >
-                        <span className="truncate font-medium text-slate-800 dark:text-slate-200" title={skillName}>
+                        <span className="min-w-0 wrap-anywhere font-medium text-slate-800 dark:text-slate-200">
                           {skillName}
                         </span>
-                        <div className="flex items-center gap-1 shrink-0" role="group" aria-label={`${skillName} của ${member.name}`}>
-                          {[1, 2, 3, 4, 5].map((lv) => (
-                            <button
-                              key={lv}
-                              type="button"
-                              onClick={() => updateMemberSkillLevel(member.id, skillName, lv)}
-                              aria-label={`${skillName} mức ${lv}`}
-                              aria-pressed={currentLevel === lv}
-                              className={`h-7 w-7 rounded-md font-mono text-xs font-semibold tabular-nums transition-colors ${
-                                currentLevel === lv
-                                  ? 'bg-blue-600 text-white'
-                                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800'
-                              }`}
-                            >
-                              {lv}
-                            </button>
-                          ))}
+                        <div className="flex shrink-0 items-center gap-1">
+                          <select
+                            value={currentLevel}
+                            onChange={(event) => updateMemberSkillLevel(member.id, skillName, Number(event.target.value))}
+                            aria-label={`Mức ${skillName} của ${member.name}`}
+                            className="min-h-9 rounded-md border border-slate-300 bg-white px-2 text-sm font-semibold tabular-nums text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                          >
+                            <option value={0} disabled>Chưa đặt</option>
+                            {[1, 2, 3, 4, 5].map((level) => <option key={level} value={level}>{level}/5</option>)}
+                          </select>
                           {additional && (
                             <button
                               type="button"
                               aria-label={`Xóa kỹ năng ${skillName} của ${member.name}`}
-                              className="rounded p-1 text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
+                              className="rounded p-2 text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
                               onClick={() => updateMemberField(member.id, { skills: member.skills.filter((skill) => skill.skillName !== skillName) })}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -317,7 +255,48 @@ export function StepTeamProfile({
             </div>
           </section>
         ))}
-      </div>
+      </section>
+      <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5">
+        {!members.length && <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">Thêm thành viên đầu tiên để đối chiếu kỹ năng.</p>}
+        <form onSubmit={handleAddMember} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+          <div>
+            <label htmlFor="new-member-name" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Tên thành viên giả lập
+            </label>
+            <input
+              id="new-member-name"
+              type="text"
+              value={newMemberName}
+              onChange={(e) => setNewMemberName(e.target.value)}
+              placeholder="Ví dụ: Khánh Linh (Giả lập)"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
+            />
+          </div>
+          <div>
+            <label htmlFor="new-member-role" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Vai trò mong muốn
+            </label>
+            <input
+              id="new-member-role"
+              type="text"
+              value={newMemberRole}
+              onChange={(e) => setNewMemberRole(e.target.value)}
+              placeholder="Ví dụ: Video & Storytelling"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
+            />
+          </div>
+          <div>
+            <button
+              type="submit"
+              disabled={!newMemberName.trim()}
+              className={members.length ? 'action-secondary w-full' : 'action-primary w-full'}
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>Thêm thành viên</span>
+            </button>
+          </div>
+        </form>
+      </section>
     </div>
   );
 }

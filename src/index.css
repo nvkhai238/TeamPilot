@@ -19,6 +19,7 @@
     font-family: var(--font-sans);
     background-color: #f8fafc;
     color: #0f172a;
+    scroll-padding-top: 5.5rem;
   }
 
   html.dark {
@@ -32,6 +33,28 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  :where(button, input, textarea, select, a, summary, [tabindex="0"]):focus-visible {
+    @apply outline-2 outline-offset-2 outline-blue-600 dark:outline-blue-400;
+  }
+}
+
+@layer components {
+  .action-primary, .action-secondary {
+    @apply inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .action-primary {
+    @apply border-transparent bg-blue-700 text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-700;
+  }
+
+  .action-secondary {
+    @apply border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800;
+  }
+
+  .source-evidence {
+    @apply mt-2 border-s-2 border-blue-300 ps-2.5 text-sm leading-relaxed text-slate-700 dark:border-blue-700 dark:text-slate-300;
   }
 }
 

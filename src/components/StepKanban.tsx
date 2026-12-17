@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowRight, GripVertical } from 'lucide-react';
+import { StepHeader } from './StepHeader.tsx';
 import type { ExecutionTask, TaskStatus, TeamMember } from '../types/teampilot.ts';
 import {
   computeKanbanProgress,
@@ -40,10 +41,11 @@ export function StepKanban({
       ? tasks
       : tasks.filter((t) => t.assigneeId === memberFilter);
 
-  const moveTask = (taskId: string, nextStatus: TaskStatus) => {
+  const moveTask = (taskId: string, nextStatus: TaskStatus, focusCard = false) => {
     onChangeTasks(
       tasks.map((t) => (t.id === taskId ? { ...t, status: nextStatus } : t))
     );
+    if (focusCard) requestAnimationFrame(() => document.getElementById(`kanban-${taskId}`)?.focus());
   };
 
   const getMemberName = (id: string) =>
@@ -51,31 +53,11 @@ export function StepKanban({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <span>
-              <span className="font-mono font-medium tabular-nums text-slate-800 dark:text-slate-200">
-                {progress.doneEffort}h / {progress.totalEffort}h
-              </span>{' '}
-              công việc đã hoàn thành
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>Tự động lưu trên trình duyệt</span>
-          </div>
-          <h1 className="mt-1 text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
-            Kanban tiến độ thực hiện
-          </h1>
-        </div>
-        <button
-          type="button"
-          onClick={onNextStep}
-          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
-        >
-          <span>Checklist nộp bài</span>
-          <ArrowRight className="h-4 w-4" />
+      <StepHeader title="Kanban tiến độ" description={`${progress.doneEffort} / ${progress.totalEffort} giờ công đã hoàn thành`}>
+        <button type="button" onClick={onNextStep} className="action-primary">
+          Mở checklist nộp bài <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
         </button>
-      </div>
+      </StepHeader>
 
       {/* Weighted progress + member filter */}
       <section className="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 lg:grid-cols-12 lg:items-center">
@@ -88,19 +70,8 @@ export function StepKanban({
               {progress.progressPercent}%
             </span>
           </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-            <div
-              className="h-full bg-blue-500 transition-all"
-              style={{ width: `${progress.progressPercent}%` }}
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums text-slate-600 dark:text-slate-300">
-            <span>Todo: {progress.todoCount}</span>
-            <span aria-hidden="true">·</span>
-            <span>Doing: {progress.doingCount}</span>
-            <span aria-hidden="true">·</span>
-            <span>Done: {progress.doneCount}</span>
-          </div>
+          <progress aria-label="Tiến độ hoàn thành theo giờ công" value={progress.progressPercent} max={100}
+            className="block h-2.5 w-full accent-blue-600" />
         </div>
 
         <div className="lg:col-span-5 lg:pl-4">
@@ -113,10 +84,10 @@ export function StepKanban({
             onChange={(e) => setMemberFilter(e.target.value)}
             className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           >
-            <option value="all">Tất cả thành viên ({tasks.length} task)</option>
+            <option value="all">Tất cả thành viên ({tasks.length} việc)</option>
             {members.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name} ({tasks.filter((t) => t.assigneeId === m.id).length} task)
+                {m.name} ({tasks.filter((t) => t.assigneeId === m.id).length} việc)
               </option>
             ))}
           </select>
@@ -124,7 +95,7 @@ export function StepKanban({
       </section>
 
       {/* Per-member load bars */}
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {workloads.map((w) => (
           <div
             key={w.memberId}
@@ -153,7 +124,7 @@ export function StepKanban({
       </section>
 
       {/* 3 Columns */}
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-3">
         {COLUMNS.map((col) => {
           const colTasks = visibleTasks.filter((t) => t.status === col.id);
           return (
@@ -173,7 +144,7 @@ export function StepKanban({
                 }
               }}
               aria-label={col.label}
-              className="flex min-h-[340px] flex-col rounded-xl border border-slate-200 bg-slate-100/70 p-4 dark:border-slate-800 dark:bg-slate-900/60"
+              className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-slate-100/70 p-3 dark:border-slate-800 dark:bg-slate-900/60 md:min-h-80 xl:p-4"
             >
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">{col.label}</h2>
@@ -195,12 +166,16 @@ export function StepKanban({
                   return (
                     <div
                       key={task.id}
+                      id={`kanban-${task.id}`}
+                      tabIndex={-1}
+                      role="group"
+                      aria-label={`${task.title} · ${col.label}`}
                       draggable
                       onDragStart={(e) => {
                         e.dataTransfer.effectAllowed = 'move';
                         e.dataTransfer.setData(TASK_DRAG_TYPE, task.id);
                       }}
-                      className="space-y-2.5 rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-950/90"
+                      className="space-y-2.5 rounded-lg border border-slate-200 bg-white p-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-slate-800 dark:bg-slate-950/90 dark:focus-visible:outline-blue-400"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -213,9 +188,9 @@ export function StepKanban({
                         />
                       </div>
 
-                      <div className="text-sm font-semibold leading-snug text-slate-900 dark:text-slate-100">
+                      <h3 className="text-sm font-semibold leading-snug text-slate-900 dark:text-slate-100">
                         {task.title}
-                      </div>
+                      </h3>
 
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
                         <span>
@@ -238,31 +213,23 @@ export function StepKanban({
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-2.5 dark:border-slate-800">
-                        <button
-                          type="button"
-                          disabled={col.id === 'todo'}
-                          onClick={() =>
-                            moveTask(task.id, col.id === 'done' ? 'doing' : 'todo')
-                          }
-                          aria-label={`Chuyển "${task.title}" sang bước trước`}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 whitespace-nowrap"
-                        >
-                          <ArrowLeft className="h-3 w-3" />
-                          <span>Lùi</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={col.id === 'done'}
-                          onClick={() =>
-                            moveTask(task.id, col.id === 'todo' ? 'doing' : 'done')
-                          }
-                          aria-label={`Chuyển "${task.title}" sang bước tiếp theo`}
-                          className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-40 dark:border-blue-700/80 dark:bg-blue-950/70 dark:text-blue-200 dark:hover:bg-blue-900/70 whitespace-nowrap"
-                        >
-                          <span>{col.id === 'todo' ? 'Bắt đầu' : 'Hoàn thành'}</span>
-                          <ArrowRight className="h-3 w-3" />
-                        </button>
+                      <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2.5 dark:border-slate-800">
+                        {col.id !== 'todo' && (
+                          <button type="button" onClick={() => moveTask(task.id, col.id === 'done' ? 'doing' : 'todo', true)}
+                            aria-label={`Lùi “${task.title}” về ${col.id === 'done' ? 'Đang làm' : 'Cần làm'}`}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">
+                            <ArrowLeft className="size-3" aria-hidden="true" />
+                            Lùi
+                          </button>
+                        )}
+                        {col.id !== 'done' && (
+                          <button type="button" onClick={() => moveTask(task.id, col.id === 'todo' ? 'doing' : 'done', true)}
+                            aria-label={`${col.id === 'todo' ? 'Bắt đầu' : 'Hoàn thành'} “${task.title}”`}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-sm font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-700/80 dark:bg-blue-950/70 dark:text-blue-200 dark:hover:bg-blue-900/70">
+                            {col.id === 'todo' ? 'Bắt đầu' : 'Hoàn thành'}
+                            <ArrowRight className="size-3" aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
