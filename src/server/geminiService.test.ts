@@ -356,6 +356,29 @@ test('skill gap and plan retry inconsistent model output and retain valid explan
   });
 });
 
+test('skill gap analysis uses AI name mappings with profile levels and deterministic status', async () => {
+  const requirement = { ...DEMO_ANALYSIS.requiredSkills[0], name: 'Phát triển Web & Tích hợp AI', requiredLevel: 3 };
+  const analysis = { ...DEMO_ANALYSIS, requiredSkills: [requirement] };
+  const members = [{ ...DEMO_TEAM_MEMBERS[0], skills: [{ skillName: 'Full-stack & Gemini AI', level: 4 }] }];
+  const explanation = 'Kỹ năng Full-stack & Gemini AI đáp ứng yêu cầu.';
+  await withStubbedEnvAndFetch({ NINEROUTER_API_KEY: 'stub' }, async () => modelReply(JSON.stringify({
+    gaps: [{
+      skillId: requirement.id,
+      matchedMemberSkills: ['Full-stack & Gemini AI', 'Kỹ năng không tồn tại'],
+      status: 'Thiếu',
+      bestTeamLevel: 5,
+      explanation,
+      suggestedAction: 'Giao thành viên phụ trách phần tích hợp.',
+    }],
+  })), async () => {
+    const [gap] = await analyzeSkillGapWithGemini(analysis, members);
+    assert.equal(gap.holders[0].level, 4);
+    assert.equal(gap.bestTeamLevel, 4);
+    assert.equal(gap.status, 'Đủ');
+    assert.equal(gap.explanation, explanation);
+  });
+});
+
 test('skill-gap output must use known cover members and valid optional fields', async () => {
   const gaps = DEMO_SKILL_GAPS.map(({ skillId, status, explanation, suggestedAction }) => ({
     skillId, status, explanation, suggestedAction,

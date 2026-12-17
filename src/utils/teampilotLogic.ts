@@ -79,13 +79,21 @@ export function summarizeSkillGapRisk(gaps: SkillGapEntry[], requiredSkills: Req
 export function computeSkillGapMatrix(
   requiredSkills: RequiredSkill[],
   members: TeamMember[],
-  rubric: RubricCriterion[]
+  rubric: RubricCriterion[],
+  matchedSkillsById?: ReadonlyMap<string, readonly string[]>,
 ): SkillGapEntry[] {
   return requiredSkills.map((req) => {
+    const matchedNames = matchedSkillsById?.get(req.id);
+    const normalizedMatches = matchedNames && new Set(matchedNames.map(normalizeSkillName).filter(Boolean));
     const holders = members.map((m) => ({
       memberId: m.id,
       memberName: m.name,
-      level: getMemberSkillLevel(m, req.name),
+      level: normalizedMatches
+        ? m.skills.reduce((highest, skill) => {
+          if (!normalizedMatches.has(normalizeSkillName(skill.skillName))) return highest;
+          return Math.max(highest, skill.level);
+        }, 0)
+        : getMemberSkillLevel(m, req.name),
     }));
 
     const sorted = [...holders].sort((a, b) => b.level - a.level);

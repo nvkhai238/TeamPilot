@@ -41,6 +41,37 @@ test('computeSkillGapMatrix detects deliberate Video Editing gap in HACK@HUSTLY 
   assert.equal(fullstackGap.bestTeamLevel, 4);
 });
 
+test('skill gap mappings use the highest profile level among normalized matches for each member', () => {
+  const requirement = { ...DEMO_ANALYSIS.requiredSkills[0], name: 'Phát triển Web & Tích hợp AI', requiredLevel: 4 };
+  const members = [
+    { ...DEMO_TEAM_MEMBERS[0], skills: [
+      { skillName: 'Phát triển API', level: 2 },
+      { skillName: 'Full-stack & Gemini AI', level: 4 },
+      { skillName: 'Video Editing & Pitching', level: 5 },
+    ] },
+    { ...DEMO_TEAM_MEMBERS[1], skills: [{ skillName: 'Phát triển API', level: 3 }] },
+  ];
+  const matches = new Map([[requirement.id, ['phat trien api', 'Full-stack & Gemini AI']]]);
+  const [gap] = computeSkillGapMatrix([requirement], members, DEMO_ANALYSIS.rubric, matches);
+
+  assert.deepEqual(gap.holders.map(({ level }) => level), [4, 3]);
+  assert.equal(gap.bestTeamLevel, 4);
+  assert.equal(gap.bestMemberId, members[0].id);
+  assert.equal(gap.status, 'Đủ');
+  assert.equal(gap.rubricPointsAtRisk, 0);
+});
+
+test('skill gap mappings ignore unknown names without treating them as partial matches', () => {
+  const requirement = { ...DEMO_ANALYSIS.requiredSkills[0], name: 'Thiết kế & Truyền đạt (Memo / Video)' };
+  const member = { ...DEMO_TEAM_MEMBERS[0], skills: [{ skillName: 'Video Editing & Pitching', level: 5 }] };
+  const matches = new Map([[requirement.id, ['Video Editing']]]);
+  const [gap] = computeSkillGapMatrix([requirement], [member], DEMO_ANALYSIS.rubric, matches);
+
+  assert.equal(gap.holders[0].level, 0);
+  assert.equal(gap.bestTeamLevel, 0);
+  assert.equal(gap.status, 'Thiếu');
+});
+
 test('skill gap summary counts each exposed rubric criterion once across all gaps', () => {
   const { requiredSkills, rubric } = DEMO_ANALYSIS;
   const skills = ['req-video', 'req-memo', 'req-product', 'req-fullstack'].map((id) =>
