@@ -16,7 +16,7 @@
    gcloud iam service-accounts create teampilot-run --project "$PROJECT_ID"
    ```
 
-2. For live AI, create `teampilot-openrouter` in Secret Manager and grant the runtime service account `roles/secretmanager.secretAccessor` on that secret. The example uses version `1`. Use the version you provision. For a demo-only first deployment, omit the `--update-secrets` option. [Cloud Run secrets](https://docs.cloud.google.com/run/docs/configuring/services/secrets)
+2. The example uses OpenRouter for live AI. Create `teampilot-openrouter` in Secret Manager and grant the runtime service account `roles/secretmanager.secretAccessor` on that secret. The example uses version `1`. Use the version you provision. For a demo-only first deployment, omit the `--update-secrets` option. [Cloud Run secrets](https://docs.cloud.google.com/run/docs/configuring/services/secrets)
 
    ```sh
    gcloud secrets add-iam-policy-binding teampilot-openrouter \
@@ -41,7 +41,7 @@
 
 ## Runtime configuration
 
-- `NINEROUTER_API_KEY` and `OPEN_ROUTER_API_KEY` are optional Secret Manager environment variables. Set at least one for live AI. With both configured, `callChatJson` tries 9router first and falls back to OpenRouter. Keep both keys in the server runtime.
+- `NINEROUTER_API_KEY` and `OPEN_ROUTER_API_KEY` are optional Secret Manager environment variables. Set at least one for live AI. With both configured, `callChatJson` tries 9router first and falls back to OpenRouter. The server includes the JSON Schema in the prompt and in `response_format`. It retries HTTP 400 with `json_object` on the same provider and retries invalid structured output once. Keep both keys in the server runtime.
 - `NINEROUTER_BASE_URL` must point to a reachable 9router API base when 9router runs separately. Set it with `--update-env-vars`. The default `http://localhost:20128/v1` points inside the container. Give the runtime service account access to the 9router secret in the same way as for OpenRouter, then add `NINEROUTER_API_KEY` with `--update-secrets`.
 - `NINEROUTER_MODEL` and `OPEN_ROUTER_MODEL` are optional runtime overrides for the defaults in `.env.example`. Select models that support the input types used in the demo.
 - Cloud Run supplies `PORT` and `K_SERVICE`. Leave those settings to Cloud Run. `/api/health` returns `ok`, `aiConfigured`, and `providers`, containing configured provider names in call order. A successful health response confirms server availability and key presence when configured. Check model access and provider quota with an actual request.
@@ -64,9 +64,6 @@
 - AI actions send submitted brief and team data to a configured provider. Use public briefs and fictional profiles. PDF support, latency, and quotas depend on the provider and model. Submission checks are manual.
 - The application allows 20 AI requests per IP per minute per instance, across all AI endpoints. Counters reset when the instance restarts. Users on a shared network can share a quota, and multiple instances have independent counters. JSON is capped at 15 MiB, decoded PDFs at 10 MiB, and pasted text at 120,000 characters after trimming.
 
-## Checks run locally
+## Local verification
 
-- `npm run lint && npm test && npm run build` passed. Six test files covered stubbed provider calls, PDF and text validation, request limits and API errors, health and headers, and workspace persistence and reset.
-- An in-process smoke test staged the Dockerfile's runtime files with local dependencies. The production Express app served the entry HTML, JavaScript, CSS, SPA fallback, and health response with CSP enabled.
-- `rg` searches of `dist/` found no credential variable names or standalone `sk-` tokens. The 15 literal `sk-` matches came from task identifiers, the `mask-type` attribute, and subtraction using `rubricPointsAtRisk`.
-- Chrome startup failed in the sandbox even with `--no-sandbox`, and Docker daemon access was denied. Browser rendering and navigation, an actual Docker image build, Cloud Run public access, and live AI calls remain unverified.
+Run `npm run lint && npm test && npm run build`. The tests stub provider responses. Use `npm start` to smoke-test the production Express app and `/api/health` locally.

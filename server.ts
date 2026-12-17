@@ -1,7 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import type { CompetitionAnalysis, TeamMember } from './src/types/teampilot.ts';
 import {
   analyzeBriefWithGemini,
   analyzeSkillGapWithGemini,
@@ -11,9 +11,6 @@ import {
 } from './src/server/geminiService.ts';
 import { hasPdfMarkers, MAX_PDF_BYTES, MAX_TEXT_CHARS } from './src/utils/briefUpload.ts';
 import { isCompetitionAnalysis, isList, isRecord, isSkillGapEntry, isTeamMember, isUniqueRows } from './src/utils/teampilotValidation.ts';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 20;
@@ -29,6 +26,19 @@ const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'",
   "form-action 'self'",
 ].join('; ');
+
+function hasPlanningInputs(body: unknown): body is Record<string, unknown> & {
+  analysis: CompetitionAnalysis;
+  members: TeamMember[];
+} {
+  return isRecord(body) && isCompetitionAnalysis(body.analysis) &&
+    isUniqueRows(body.members, isTeamMember) && body.members.length > 0;
+}
+
+function sendGeminiError(res: express.Response, err: unknown) {
+  const { status, message, code } = mapGeminiError(err);
+  res.status(status).json({ error: message, code });
+}
 
 export const analyzeBrief: express.RequestHandler = async (req, res) => {
   try {
@@ -55,9 +65,8 @@ export const analyzeBrief: express.RequestHandler = async (req, res) => {
       return;
     }
 
+    const cleanBase64 = pdfBase64.replace(/^data:application\/pdf;base64,/i, '');
     if (pdfBase64) {
-      // Strip optional data URL prefix if sent
-      const cleanBase64 = pdfBase64.replace(/^data:application\/pdf;base64,/i, '');
       const buffer = Buffer.from(cleanBase64, 'base64');
 
       if (buffer.length === 0) {
@@ -86,21 +95,12 @@ export const analyzeBrief: express.RequestHandler = async (req, res) => {
         });
         return;
       }
-
-      const analysis = await analyzeBriefWithGemini({
-        briefText,
-        pdfBase64: cleanBase64,
-        fileName,
-      });
-      res.json({ analysis });
-      return;
     }
 
-    const analysis = await analyzeBriefWithGemini({ briefText, fileName });
+    const analysis = await analyzeBriefWithGemini({ briefText, pdfBase64: cleanBase64 || undefined, fileName });
     res.json({ analysis });
   } catch (err) {
-    const mapped = mapGeminiError(err);
-    res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
+    sendGeminiError(res, err);
   }
 };
 
@@ -159,8 +159,7 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
     try {
       const body: unknown = req.body;
 
-      if (!isRecord(body) || !isCompetitionAnalysis(body.analysis) ||
-        !isUniqueRows(body.members, isTeamMember) || !body.members.length) {
+      if (!hasPlanningInputs(body)) {
         res.status(400).json({
           error: 'Cần có dữ liệu phân tích đề và ít nhất 1 thành viên để đánh giá Skill Gap.',
           code: 'INVALID_PAYLOAD',
@@ -171,8 +170,7 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
       const skillGaps = await analyzeSkillGapWithGemini(body.analysis, body.members);
       res.json({ skillGaps });
     } catch (err) {
-      const mapped = mapGeminiError(err);
-      res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
+      sendGeminiError(res, err);
     }
   });
 
@@ -180,11 +178,7 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
     try {
       const body: unknown = req.body;
 
-      if (
-        !isRecord(body) || !isCompetitionAnalysis(body.analysis) ||
-        !isUniqueRows(body.members, isTeamMember) || !body.members.length ||
-        !isList(body.skillGaps, isSkillGapEntry)
-      ) {
+      if (!hasPlanningInputs(body) || !isList(body.skillGaps, isSkillGapEntry)) {
         res.status(400).json({
           error: 'Cần đủ phân tích đề, hồ sơ đội và bảng Skill Gap trước khi tạo kế hoạch.',
           code: 'INVALID_PAYLOAD',
@@ -199,8 +193,7 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
       );
       res.json({ tasks });
     } catch (err) {
-      const mapped = mapGeminiError(err);
-      res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
+      sendGeminiError(res, err);
     }
   });
 
@@ -235,10 +228,10 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
   });
 
   if (isProd) {
-    const distDir = path.resolve(__dirname, 'dist');
+    const distDir = path.resolve(import.meta.dirname, 'dist');
+    const indexHtml = path.join(distDir, 'index.html');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
-      const indexHtml = path.join(distDir, 'index.html');
       if (fs.existsSync(indexHtml)) {
         res.sendFile(indexHtml);
       } else {
@@ -268,6 +261,6 @@ async function startServer() {
   });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   void startServer();
 }

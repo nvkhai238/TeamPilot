@@ -225,7 +225,7 @@ export function evaluateTaskReassignmentWarning(
   const isSkillMismatch = memberSkillLevel < requiredLevel;
 
   const messages: string[] = [];
-  if (isOverloaded && workload) {
+  if (workload?.isOverloaded) {
     messages.push(
       `Quá tải giờ làm: ${assignee?.name ?? 'Thành viên'} đang gánh ${workload.assignedHours}h / ${workload.capacityHours}h khả dụng (${workload.utilizationPercent}%).`
     );
@@ -234,12 +234,11 @@ export function evaluateTaskReassignmentWarning(
     messages.push('Cần chọn người phụ trách công việc này.');
   } else if (isSkillMismatch) {
     messages.push(
-      `Chưa đủ kỹ năng "${task.requiredSkillName}": ${assignee?.name ?? 'Thành viên'} ở mức ${memberSkillLevel}/5 (task yêu cầu ${requiredLevel}/5).`
+      `Chưa đủ kỹ năng "${task.requiredSkillName}": ${assignee.name} ở mức ${memberSkillLevel}/5 (task yêu cầu ${requiredLevel}/5).`
     );
   }
 
   return {
-    taskId: task.id,
     isOverloaded,
     isSkillMismatch,
     assigneeAssignedHours: workload?.assignedHours ?? 0,
@@ -315,26 +314,16 @@ export function evaluateSubmissionReadiness(
 ): {
   total: number;
   confirmedCount: number;
-  missingCount: number;
-  notVerifiedCount: number;
   unconfirmedConflicts: number;
   requiredIncomplete: number;
   isReadyToSubmit: boolean;
 } {
   let confirmedCount = 0;
-  let missingCount = 0;
-  let notVerifiedCount = 0;
   let requiredIncomplete = 0;
 
   for (const item of checklist) {
     if (item.status === 'User-confirmed') confirmedCount += 1;
-    else if (item.status === 'Missing') {
-      missingCount += 1;
-      if (!item.optional) requiredIncomplete += 1;
-    } else {
-      notVerifiedCount += 1;
-      if (!item.optional) requiredIncomplete += 1;
-    }
+    else if (!item.optional) requiredIncomplete += 1;
   }
 
   const unconfirmedConflicts = conflicts.filter((c) => !c.confirmed).length;
@@ -342,8 +331,6 @@ export function evaluateSubmissionReadiness(
   return {
     total: checklist.length,
     confirmedCount,
-    missingCount,
-    notVerifiedCount,
     unconfirmedConflicts,
     requiredIncomplete,
     isReadyToSubmit: checklist.length > 0 && requiredIncomplete === 0 && unconfirmedConflicts === 0,

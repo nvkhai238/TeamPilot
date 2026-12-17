@@ -8,6 +8,7 @@ import {
   RefreshCw,
   UserPlus,
 } from 'lucide-react';
+import { AiFeedback } from './AiFeedback.tsx';
 import { StepHeader } from './StepHeader.tsx';
 import type { CompetitionAnalysis, SkillGapEntry, SkillGapStatus, TeamMember } from '../types/teampilot.ts';
 import { getSkillLevelStatus, summarizeSkillGapRisk } from '../utils/teampilotLogic.ts';
@@ -110,24 +111,14 @@ export function StepSkillGap({
         )}
       </StepHeader>
 
-      <div role="status" className={isLoadingAi ? 'rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200' : 'sr-only'}>
-        {isLoadingAi && 'AI đang phân tích mức độ đáp ứng và đề xuất cách bù kỹ năng.'}
-      </div>
-
-      {aiError && (
-        <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-800 dark:bg-red-950/60 dark:text-red-200">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <div>
-            <p><strong>Không thể phân tích Skill Gap bằng AI.</strong> {aiError}</p>
-            {skillGaps.length > 0 && <p className="mt-1">Bạn vẫn có thể dùng ma trận hiện tại.</p>}
-            {onFallbackToDemo && (
-              <button type="button" onClick={onFallbackToDemo} className="mt-2 rounded font-semibold underline">
-                Thay đề và đội bằng dữ liệu giả lập HACK@HUSTLY
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      <AiFeedback
+        status={isLoadingAi ? 'AI đang phân tích mức độ đáp ứng và đề xuất cách bù kỹ năng.' : ''}
+        isLoading={isLoadingAi}
+        error={aiError}
+        errorTitle="Không thể phân tích Skill Gap bằng AI."
+        errorNote={skillGaps.length ? 'Bạn vẫn có thể dùng ma trận hiện tại.' : undefined}
+        onFallbackToDemo={onFallbackToDemo}
+      />
 
       {!isLoadingAi && (!canAnalyze || !skillGaps.length) && (
         <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5">

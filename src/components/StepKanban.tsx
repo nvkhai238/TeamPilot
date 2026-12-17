@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowRight, GripVertical } from 'lucide-react';
+import { MemberWorkloadCard } from './MemberWorkloadCard.tsx';
 import { StepHeader } from './StepHeader.tsx';
 import type { ExecutionTask, TaskStatus, TeamMember } from '../types/teampilot.ts';
 import {
@@ -96,30 +97,8 @@ export function StepKanban({
 
       {/* Per-member load bars */}
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {workloads.map((w) => (
-          <div
-            key={w.memberId}
-            className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="truncate font-semibold text-slate-900 dark:text-slate-100">{w.memberName}</span>
-              <span
-                className={`font-mono font-semibold tabular-nums ${
-                  w.isOverloaded
-                    ? 'text-red-600 dark:text-red-400'
-                    : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                {w.assignedHours}/{w.capacityHours}h
-              </span>
-            </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-              <div
-                className={`h-full ${w.isOverloaded ? 'bg-red-500' : 'bg-emerald-500'}`}
-                style={{ width: `${Math.min(100, w.utilizationPercent)}%` }}
-              />
-            </div>
-          </div>
+        {workloads.map((workload) => (
+          <MemberWorkloadCard key={workload.memberId} workload={workload} compact />
         ))}
       </section>
 

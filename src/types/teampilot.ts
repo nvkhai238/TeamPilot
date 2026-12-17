@@ -167,7 +167,6 @@ export interface MemberWorkloadSummary {
 }
 
 export interface TaskReassignmentWarning {
-  taskId: string;
   isOverloaded: boolean;
   isSkillMismatch: boolean;
   assigneeAssignedHours: number;

@@ -395,17 +395,30 @@ test('skill-gap output must use known cover members and valid optional fields', 
   }
 });
 
-test('fillBriefDefaults adds missing ids, track and planningDays', async () => {
-  const { fillBriefDefaults } = await import('./geminiService.ts');
-  const out = fillBriefDefaults({
-    deliverables: [{ title: 'A' }, { id: 'keep', title: 'B' }],
-    conflicts: [{ field: 'deadline' }],
-    planningDays: 99,
-  }) as Record<string, any>;
-  assert.equal(out.deliverables[0].id, 'deliv-1');
-  assert.equal(out.deliverables[1].id, 'keep');
-  assert.equal(out.conflicts[0].id, 'conflict-1');
-  assert.equal(out.track, '');
-  assert.equal(out.planningDays, 30);
-  assert.equal((fillBriefDefaults({}) as Record<string, any>).planningDays, 7);
+test('brief route fills missing fields without overwriting or colliding with model IDs', async () => {
+  const { deliverables, conflicts } = DEMO_ANALYSIS;
+  let planningDays: number | undefined;
+  await withStubbedEnvAndFetch({ NINEROUTER_API_KEY: 'stub' }, async () => modelReply(JSON.stringify({
+    ...DEMO_ANALYSIS,
+    deliverables: [
+      { ...deliverables[0], id: undefined },
+      { ...deliverables[1], id: 'deliv-1' },
+      { ...deliverables[2], id: 'deliv-2' },
+    ],
+    conflicts: [{ ...conflicts[0], id: ' ' }],
+    track: undefined,
+    planningDays,
+  })), async () => {
+    const { status, payload } = await postBrief({ briefText: 'Đề bài kiểm thử' });
+    assert.equal(status, 200);
+    assert.deepEqual(payload.analysis?.deliverables.map(({ id }) => id), ['deliv-3', 'deliv-1', 'deliv-2']);
+    assert.equal(payload.analysis?.conflicts[0].id, 'conflict-1');
+    assert.equal(payload.analysis?.track, '');
+    assert.equal(payload.analysis?.planningDays, 7);
+
+    planningDays = 99;
+    const clamped = await postBrief({ briefText: 'Đề bài kiểm thử' });
+    assert.equal(clamped.status, 200);
+    assert.equal(clamped.payload.analysis?.planningDays, 30);
+  });
 });

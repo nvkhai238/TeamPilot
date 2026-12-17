@@ -194,41 +194,17 @@ export default function App() {
       const starterMembers: TeamMember[] =
         !state.isDemoMode && state.members.length > 0
           ? state.members
-          : [
-              {
-                id: 'mem-1',
-                name: 'Thành viên 1 (Mẫu)',
-                preferredRole: 'Kỹ thuật chính',
-                availableHoursPerDay: 6,
-                isSynthetic: true,
-                skills: analyzed.requiredSkills.map((s, idx) => ({
-                  skillName: s.name,
-                  level: idx === 0 ? 4 : 2,
-                })),
-              },
-              {
-                id: 'mem-2',
-                name: 'Thành viên 2 (Mẫu)',
-                preferredRole: 'Sản phẩm & Nội dung',
-                availableHoursPerDay: 5,
-                isSynthetic: true,
-                skills: analyzed.requiredSkills.map((s, idx) => ({
-                  skillName: s.name,
-                  level: idx === 1 ? 4 : 2,
-                })),
-              },
-              {
-                id: 'mem-3',
-                name: 'Thành viên 3 (Mẫu)',
-                preferredRole: 'Thiết kế & Kiểm thử',
-                availableHoursPerDay: 5,
-                isSynthetic: true,
-                skills: analyzed.requiredSkills.map((s, idx) => ({
-                  skillName: s.name,
-                  level: idx === 2 ? 4 : 2,
-                })),
-              },
-            ];
+          : ['Kỹ thuật chính', 'Sản phẩm & Nội dung', 'Thiết kế & Kiểm thử'].map((preferredRole, index) => ({
+              id: `mem-${index + 1}`,
+              name: `Thành viên ${index + 1} (Mẫu)`,
+              preferredRole,
+              availableHoursPerDay: index === 0 ? 6 : 5,
+              isSynthetic: true,
+              skills: analyzed.requiredSkills.map(({ name }, skillIndex) => ({
+                skillName: name,
+                level: skillIndex === index ? 4 : 2,
+              })),
+            }));
 
       setSkillGapError(null);
       setPlanError(null);
