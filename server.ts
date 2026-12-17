@@ -47,7 +47,9 @@ async function startServer() {
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
-      aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      aiConfigured: Boolean(
+        process.env.NINEROUTER_API_KEY?.trim() || process.env.OPEN_ROUTER_API_KEY?.trim()
+      ),
     });
   });
 
