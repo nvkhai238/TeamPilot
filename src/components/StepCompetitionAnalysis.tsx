@@ -1,6 +1,51 @@
-import { useState } from 'react';
 import { AlertTriangle, ArrowRight, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import type { CompetitionAnalysis } from '../types/teampilot.ts';
+import { getLinkedRubric } from '../utils/teampilotLogic.ts';
+
+const FIELD_CLASS = 'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100';
+const ADD_CLASS = 'inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800';
+const REMOVE_CLASS = 'shrink-0 self-start rounded p-1 text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400';
+
+function TextFindings({ name, values, quotes, onChange }: {
+  name: string;
+  values: string[];
+  quotes?: string[];
+  onChange: (values: string[], quotes: string[]) => void;
+}) {
+  const sources = values.map((_, index) => quotes?.[index] ?? '');
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">{name}</h2>
+        <button type="button" className={ADD_CLASS} onClick={() => onChange([...values, ''], [...sources, ''])}>
+          <Plus className="h-3.5 w-3.5" /> Thêm {name.toLowerCase()}
+        </button>
+      </div>
+      {values.map((value, index) => (
+        <div key={index} className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <textarea
+              rows={2}
+              aria-label={`${name} ${index + 1}`}
+              className={FIELD_CLASS}
+              value={value}
+              onChange={(event) => onChange(values.map((item, i) => i === index ? event.target.value : item), sources)}
+            />
+            {sources[index] && <p className="text-xs text-slate-500 dark:text-slate-400">Nguồn: {sources[index]}</p>}
+          </div>
+          <button
+            type="button"
+            className={REMOVE_CLASS}
+            aria-label={`Xóa ${name.toLowerCase()} ${index + 1}`}
+            onClick={() => onChange(values.filter((_, i) => i !== index), sources.filter((_, i) => i !== index))}
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </div>
+      ))}
+    </section>
+  );
+}
 
 interface StepCompetitionAnalysisProps {
   analysis: CompetitionAnalysis;
@@ -15,8 +60,6 @@ export function StepCompetitionAnalysis({
   onConfirmConflict,
   onNextStep,
 }: StepCompetitionAnalysisProps) {
-  const [newObjective, setNewObjective] = useState('');
-
   const totalWeight = analysis.rubric.reduce((sum, r) => sum + (Number(r.weight) || 0), 0);
   const unconfirmedConflicts = analysis.conflicts.filter((c) => !c.confirmed);
 
@@ -27,7 +70,16 @@ export function StepCompetitionAnalysis({
     const next = analysis.rubric.map((item, idx) =>
       idx === index ? { ...item, ...patch } : item
     );
-    onChangeAnalysis({ ...analysis, rubric: next });
+    changeRubric(next);
+  };
+
+  const changeRubric = (rubric: CompetitionAnalysis['rubric']) => {
+    const requiredSkills = analysis.requiredSkills.map((skill) => {
+      const previous = getLinkedRubric(skill.linkedRubricIds, skill.linkedRubricNames, analysis.rubric);
+      const linked = rubric.filter((criterion) => previous.some(({ id }) => id === criterion.id));
+      return { ...skill, linkedRubricIds: linked.map(({ id }) => id), linkedRubricNames: linked.map(({ name }) => name) };
+    });
+    onChangeAnalysis({ ...analysis, rubric, requiredSkills });
   };
 
   const addRubricCriterion = () => {
@@ -47,11 +99,7 @@ export function StepCompetitionAnalysis({
   };
 
   const removeRubricCriterion = (index: number) => {
-    if (analysis.rubric.length <= 1) return;
-    onChangeAnalysis({
-      ...analysis,
-      rubric: analysis.rubric.filter((_, idx) => idx !== index),
-    });
+    changeRubric(analysis.rubric.filter((_, idx) => idx !== index));
   };
 
   const updateDeliverable = (
@@ -88,6 +136,13 @@ export function StepCompetitionAnalysis({
           importance: 'Cần thiết cho tiêu chí chấm điểm đã chọn.',
         },
       ],
+    });
+  };
+
+  const updateDeadline = (id: string, patch: Partial<CompetitionAnalysis['deadlines'][number]>) => {
+    onChangeAnalysis({
+      ...analysis,
+      deadlines: analysis.deadlines.map((item) => item.id === id ? { ...item, ...patch } : item),
     });
   };
 
@@ -315,7 +370,6 @@ export function StepCompetitionAnalysis({
                     <button
                       type="button"
                       onClick={() => removeRubricCriterion(idx)}
-                      disabled={analysis.rubric.length <= 1}
                       aria-label={`Xóa tiêu chí ${item.name}`}
                       className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-red-600 disabled:opacity-40 dark:hover:bg-slate-800 dark:hover:text-red-400"
                     >
@@ -331,9 +385,14 @@ export function StepCompetitionAnalysis({
 
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-            Sản phẩm cần nộp (Deliverables)
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">Sản phẩm cần nộp</h2>
+            <button type="button" className={ADD_CLASS} onClick={() => onChangeAnalysis({
+              ...analysis, deliverables: [...analysis.deliverables, { id: crypto.randomUUID(), title: 'Sản phẩm mới', requirement: '' }],
+            })}>
+              <Plus className="h-3.5 w-3.5" /> Thêm sản phẩm
+            </button>
+          </div>
           <div className="space-y-3">
             {analysis.deliverables.map((d, idx) => (
               <div
@@ -359,6 +418,10 @@ export function StepCompetitionAnalysis({
                     />
                     <span>Tùy chọn</span>
                   </label>
+                  <button type="button" className={REMOVE_CLASS} aria-label={`Xóa sản phẩm ${d.title}`}
+                    onClick={() => onChangeAnalysis({ ...analysis, deliverables: analysis.deliverables.filter(({ id }) => id !== d.id) })}>
+                    <Trash2 className="h-4 w-4" />
+                  </button>
                 </div>
                 <input
                   type="text"
@@ -390,151 +453,113 @@ export function StepCompetitionAnalysis({
             </button>
           </div>
           <div className="space-y-3">
-            {analysis.requiredSkills.map((sk, idx) => (
-              <div
-                key={sk.id}
-                className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950/60"
-              >
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    aria-label={`Tên kỹ năng ${idx + 1}`}
-                    value={sk.name}
-                    onChange={(e) => updateRequiredSkill(idx, { name: e.target.value })}
-                    className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                  />
-                  <select
-                    aria-label={`Mức yêu cầu ${sk.name}`}
-                    value={sk.requiredLevel}
-                    onChange={(e) =>
-                      updateRequiredSkill(idx, {
-                        requiredLevel: Number(e.target.value) || 3,
-                      })
-                    }
-                    className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                  >
-                    {[1, 2, 3, 4, 5].map((lv) => (
-                      <option key={lv} value={lv}>
-                        Mức {lv}/5
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  Ảnh hưởng rubric:{' '}
-                  <span className="font-medium text-slate-700 dark:text-slate-200">
-                    {analysis.rubric.filter((criterion) => sk.linkedRubricIds.length
-                      ? sk.linkedRubricIds.includes(criterion.id)
-                      : sk.linkedRubricNames.includes(criterion.name)
-                    ).map((criterion) => criterion.name).join(', ') || 'Chung'}
-                  </span>
-                  {sk.sourceQuote && (
-                    <>
-                      <span aria-hidden="true"> · </span>
-                      <span>{sk.sourceQuote}</span>
-                    </>
+            {analysis.requiredSkills.map((sk, idx) => {
+              const linked = getLinkedRubric(sk.linkedRubricIds, sk.linkedRubricNames, analysis.rubric);
+              return (
+                <div
+                  key={sk.id}
+                  className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950/60"
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      aria-label={`Tên kỹ năng ${idx + 1}`}
+                      value={sk.name}
+                      onChange={(e) => updateRequiredSkill(idx, { name: e.target.value })}
+                      className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                    <select
+                      aria-label={`Mức yêu cầu ${sk.name}`}
+                      value={sk.requiredLevel}
+                      onChange={(e) =>
+                        updateRequiredSkill(idx, {
+                          requiredLevel: Number(e.target.value) || 3,
+                        })
+                      }
+                      className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      {[1, 2, 3, 4, 5].map((lv) => (
+                        <option key={lv} value={lv}>
+                          Mức {lv}/5
+                        </option>
+                      ))}
+                    </select>
+                    <button type="button" className={REMOVE_CLASS} aria-label={`Xóa kỹ năng ${sk.name}`}
+                      onClick={() => onChangeAnalysis({ ...analysis, requiredSkills: analysis.requiredSkills.filter(({ id }) => id !== sk.id) })}>
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <textarea rows={2} className={FIELD_CLASS} aria-label={`Tầm quan trọng của ${sk.name}`}
+                    value={sk.importance} onChange={(event) => updateRequiredSkill(idx, { importance: event.target.value })} />
+                  {analysis.rubric.length > 0 && (
+                    <fieldset className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-700 dark:text-slate-300">
+                      <legend className="mb-1">Rubric liên quan đến {sk.name}</legend>
+                      {analysis.rubric.map((criterion) => (
+                        <label key={criterion.id} className="flex items-center gap-1">
+                          <input type="checkbox" checked={linked.includes(criterion)} onChange={(event) => {
+                            const updated = event.target.checked ? [...linked, criterion] : linked.filter(({ id }) => id !== criterion.id);
+                            updateRequiredSkill(idx, {
+                              linkedRubricIds: updated.map(({ id }) => id),
+                              linkedRubricNames: updated.map(({ name }) => name),
+                            });
+                          }} />
+                          {criterion.name}
+                        </label>
+                      ))}
+                    </fieldset>
                   )}
+                  {sk.sourceQuote && <p className="text-xs text-slate-500 dark:text-slate-400">Nguồn: {sk.sourceQuote}</p>}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       </div>
 
       <section className="grid gap-6 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 lg:grid-cols-2">
-        <div className="space-y-3">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">Mục tiêu & Bối cảnh</h2>
-          <ul className="space-y-2 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
-            {analysis.objectives.map((obj, idx) => (
-              <li
-                key={idx}
-                className="flex items-start justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/60"
-              >
-                <span>{obj}</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChangeAnalysis({
-                      ...analysis,
-                      objectives: analysis.objectives.filter((_, i) => i !== idx),
-                    })
-                  }
-                  aria-label={`Xóa mục tiêu ${idx + 1}`}
-                  className="text-slate-400 hover:text-red-600 dark:hover:text-red-400"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </li>
-            ))}
-          </ul>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={newObjective}
-              onChange={(e) => setNewObjective(e.target.value)}
-              placeholder="Thêm mục tiêu hoặc ràng buộc..."
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                if (!newObjective.trim()) return;
-                onChangeAnalysis({
-                  ...analysis,
-                  objectives: [...analysis.objectives, newObjective.trim()],
-                });
-                setNewObjective('');
-              }}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap"
-            >
-              Thêm
-            </button>
-          </div>
-          <label className="block space-y-1 text-xs font-medium text-slate-700 dark:text-slate-300">
-            <span>Quy định cuộc thi</span>
-            <textarea
-              rows={3}
-              value={analysis.rules.join('\n')}
-              onChange={(e) => onChangeAnalysis({ ...analysis, rules: e.target.value.split('\n') })}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            />
-          </label>
+        <div className="space-y-5">
+          <TextFindings name="Mục tiêu" values={analysis.objectives} quotes={analysis.objectiveSourceQuotes}
+            onChange={(objectives, objectiveSourceQuotes) => onChangeAnalysis({ ...analysis, objectives, objectiveSourceQuotes })} />
+          <TextFindings name="Quy định" values={analysis.rules} quotes={analysis.ruleSourceQuotes}
+            onChange={(rules, ruleSourceQuotes) => onChangeAnalysis({ ...analysis, rules, ruleSourceQuotes })} />
         </div>
 
         <div className="space-y-3">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-            Các mốc thời hạn phát hiện từ đề
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">Các mốc thời hạn</h2>
+            <button type="button" className={ADD_CLASS} onClick={() => onChangeAnalysis({
+              ...analysis, deadlines: [...analysis.deadlines, { id: crypto.randomUUID(), label: 'Mốc mới', datetime: '', source: '' }],
+            })}>
+              <Plus className="h-3.5 w-3.5" /> Thêm thời hạn
+            </button>
+          </div>
           <div className="space-y-2">
             {analysis.deadlines.map((dl) => (
               <div
                 key={dl.id}
-                className={`flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-xs ${
+                className={`space-y-2 rounded-lg border px-3.5 py-2.5 text-xs ${
                   dl.isConflict
                     ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800/80 dark:bg-amber-950/40 dark:text-amber-200'
                     : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200'
                 }`}
               >
-                <div>
-                  <div className="font-semibold">{dl.label}</div>
-                  <div className="text-slate-500 dark:text-slate-400">{dl.source}</div>
+                <div className="flex items-start gap-2">
+                  <input type="text" className={FIELD_CLASS} aria-label={`Tên thời hạn ${dl.label}`}
+                    value={dl.label} onChange={(event) => updateDeadline(dl.id, { label: event.target.value })} />
+                  <button type="button" className={REMOVE_CLASS} aria-label={`Xóa thời hạn ${dl.label}`}
+                    onClick={() => onChangeAnalysis({ ...analysis, deadlines: analysis.deadlines.filter(({ id }) => id !== dl.id) })}>
+                    <Trash2 className="h-4 w-4" />
+                  </button>
                 </div>
-                <input
-                  type="text"
-                  aria-label={`Thời điểm ${dl.label}`}
-                  value={dl.datetime}
-                  onChange={(e) => {
-                    const datetime = e.target.value;
-                    onChangeAnalysis({
-                      ...analysis,
-                      deadlines: analysis.deadlines.map((item) => item.id === dl.id ? { ...item, datetime } : item),
-                      conflicts: dl.isConflict
-                        ? analysis.conflicts.map((conflict) => ({ ...conflict, confirmed: false, chosenResolution: undefined }))
-                        : analysis.conflicts,
-                    });
-                  }}
-                  className="w-36 rounded-md border border-current px-2 py-1 font-mono font-semibold tabular-nums"
-                />
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input type="text" className={FIELD_CLASS} aria-label={`Thời điểm ${dl.label}`}
+                    placeholder="DD/MM/YYYY HH:mm" value={dl.datetime}
+                    onChange={(event) => updateDeadline(dl.id, { datetime: event.target.value })} />
+                  <input type="text" className={FIELD_CLASS} aria-label={`Nguồn thời hạn ${dl.label}`}
+                    placeholder="Nguồn thời hạn" value={dl.source}
+                    onChange={(event) => updateDeadline(dl.id, { source: event.target.value })} />
+                </div>
+                {dl.sourceQuote && <p className="text-xs text-slate-500 dark:text-slate-400">Nguồn trích dẫn: {dl.sourceQuote}</p>}
               </div>
             ))}
           </div>

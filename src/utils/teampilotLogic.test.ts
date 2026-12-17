@@ -9,6 +9,9 @@ import {
   buildSubmissionChecklistFromAnalysis,
   getMemberSkillLevel,
   reconcileTaskAssignments,
+  suggestInternalDeadline,
+  summarizeSkillGapRisk,
+  evaluateBackupAssignmentWarning,
   validateBriefAnalysisPayload,
   validateExecutionPlanPayload,
 } from './teampilotLogic.ts';
@@ -36,6 +39,19 @@ test('computeSkillGapMatrix detects deliberate Video Editing gap in HACK@HUSTLY 
   const fullstackGap = matrix.find((g) => g.skillName === 'Full-stack & Gemini AI');
   assert.ok(fullstackGap);
   assert.equal(fullstackGap.bestTeamLevel, 4);
+});
+
+test('skill gap summary counts each exposed rubric criterion once across all gaps', () => {
+  const { requiredSkills, rubric } = DEMO_ANALYSIS;
+  const skills = ['req-video', 'req-memo', 'req-product', 'req-fullstack'].map((id) =>
+    requiredSkills.find((skill) => skill.id === id)!,
+  );
+  const gaps = computeSkillGapMatrix(skills, [], rubric);
+  const result = summarizeSkillGapRisk(gaps, skills, rubric);
+  assert.equal(result.topGaps.length, 3);
+  assert.equal(result.totalPoints, 100);
+  assert.equal(result.criteria.length, 6);
+  assert.equal(summarizeSkillGapRisk(gaps.map((gap) => ({ ...gap, status: 'Đủ' })), skills, rubric).totalPoints, 0);
 });
 
 test('computeMemberWorkloads and evaluateTaskReassignmentWarning detect overload and skill mismatch', () => {
@@ -151,6 +167,27 @@ test('brief extraction rejects malformed nested fields and retains unresolved de
   assert.match(analysis?.conflicts[0].sourceB ?? '', /23:59/);
 });
 
+test('brief extraction keeps citations beside their original objectives and rules', () => {
+  const input = { ...DEMO_ANALYSIS, objectives: ['Một mục tiêu'], objectiveSourceQuotes: ['Trang 2'],
+    rules: ['Một quy định'], ruleSourceQuotes: ['Trang 4'] };
+  const result = validateBriefAnalysisPayload(input);
+  assert.deepEqual(result?.objectiveSourceQuotes, ['Trang 2']);
+  assert.deepEqual(result?.ruleSourceQuotes, ['Trang 4']);
+  assert.equal(validateBriefAnalysisPayload({ ...input, objectiveSourceQuotes: ['Trang 2', 'Trang 3'] }), null);
+  assert.equal(validateBriefAnalysisPayload({ ...input, ruleSourceQuotes: [42] }), null);
+});
+
+test('internal deadline leaves three hours before the earliest flagged time, including across midnight', () => {
+  const deadlines = DEMO_ANALYSIS.deadlines.map((deadline, index) => ({
+    ...deadline,
+    datetime: ['20/12/2026 01:30', '20/12/2026 03:00', '19/12/2026 18:00'][index],
+  }));
+  assert.equal(suggestInternalDeadline({ ...DEMO_ANALYSIS, deadlines }), '19/12/2026 22:30');
+  assert.equal(suggestInternalDeadline({ ...DEMO_ANALYSIS, deadlines: [
+    { ...deadlines[0], datetime: '31/11/2026 01:30' }, deadlines[1],
+  ] }), 'Trước mốc hạn nộp sớm nhất ít nhất 3 giờ');
+});
+
 test('plan validation rejects fabricated assignments, duplicate IDs and missing explanations', () => {
   const task = DEMO_TASKS[0];
   for (const tasks of [
@@ -188,6 +225,17 @@ test('reassignment warns for a one-level shortfall and a zero-hour member', () =
   assert.equal(warning.isSkillMismatch, true);
   assert.equal(warning.isOverloaded, true);
   assert.equal(warning.assigneeCapacityHours, 0);
+});
+
+test('backup warnings show projected overload and skill mismatch without counting standby effort as assigned', () => {
+  const task = { ...DEMO_TASKS[0], backupAssigneeId: 'mem-ha' };
+  const tasks = [task, DEMO_TASKS[5]];
+  const workloads = computeMemberWorkloads(tasks, DEMO_TEAM_MEMBERS, 2);
+  assert.equal(workloads.find(({ memberId }) => memberId === 'mem-ha')?.assignedHours, 4.5);
+  const warnings = evaluateBackupAssignmentWarning(task, tasks, DEMO_TEAM_MEMBERS, 2);
+  assert.match(warnings[0], /10\.5h \/ 8h/);
+  assert.match(warnings[1], /1\/5.*4\/5/);
+  assert.deepEqual(evaluateBackupAssignmentWarning({ ...task, backupAssigneeId: '' }, tasks, DEMO_TEAM_MEMBERS, 2), []);
 });
 
 test('checklist sync keeps unchanged confirmations and reopens an edited requirement', () => {

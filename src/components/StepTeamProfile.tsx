@@ -29,7 +29,7 @@ export function StepTeamProfile({
   );
   const totalSprintCapacity = totalHoursPerDay * Math.max(1, planningDays);
 
-  const skillNames = requiredSkills.map((s) => s.name);
+  const requiredSkillNames = new Set(requiredSkills.map(({ name }) => normalizeSkillName(name)));
 
   const updateMemberField = (memberId: string, patch: Partial<TeamMember>) => {
     onChangeMembers(
@@ -66,8 +66,8 @@ export function StepTeamProfile({
       name: trimmedName,
       preferredRole: newMemberRole.trim() || 'Thành viên hỗ trợ',
       availableHoursPerDay: 5,
-      isSynthetic: isDemoMode,
-      skills: skillNames.map((skillName) => ({ skillName, level: 2 })),
+      isSynthetic: true,
+      skills: [],
     };
 
     onChangeMembers([...members, newMember]);
@@ -78,6 +78,23 @@ export function StepTeamProfile({
   const removeMember = (memberId: string) => {
     if (members.length <= 1) return;
     onChangeMembers(members.filter((m) => m.id !== memberId));
+  };
+
+  const addMemberSkill = (event: React.FormEvent<HTMLFormElement>, member: TeamMember) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const input = form.querySelector<HTMLInputElement>('input[name="skillName"]');
+    if (!input) return;
+    const skillName = input.value.trim();
+    const normalized = normalizeSkillName(skillName);
+    if (!normalized || requiredSkillNames.has(normalized) ||
+      member.skills.some((skill) => normalizeSkillName(skill.skillName) === normalized)) {
+      input.setCustomValidity(normalized ? 'Kỹ năng này đã có trong danh sách.' : 'Nhập tên kỹ năng.');
+      input.reportValidity();
+      return;
+    }
+    updateMemberSkillLevel(member.id, skillName, 1);
+    form.reset();
   };
 
   return (
@@ -115,7 +132,7 @@ export function StepTeamProfile({
         <form onSubmit={handleAddMember} className="grid gap-3 sm:grid-cols-12 sm:items-end">
           <div className="sm:col-span-4">
             <label htmlFor="new-member-name" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Tên thành viên (dùng tên giả lập khi demo)
+              Tên thành viên giả lập
             </label>
             <input
               id="new-member-name"
@@ -237,10 +254,15 @@ export function StepTeamProfile({
 
               <div className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
                 <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  Đánh giá kỹ năng theo yêu cầu đề (mức 1 đến 5)
+                  Kỹ năng (mức 1 đến 5)
                 </div>
                 <div className="space-y-2">
-                  {requiredSkills.map(({ id, name: skillName }) => {
+                  {[
+                    ...requiredSkills.map(({ id, name }) => ({ id, skillName: name, additional: false })),
+                    ...member.skills
+                      .filter(({ skillName }) => !requiredSkillNames.has(normalizeSkillName(skillName)))
+                      .map(({ skillName }) => ({ id: skillName, skillName, additional: true })),
+                  ].map(({ id, skillName, additional }) => {
                     const currentLevel = getMemberSkillLevel(member, skillName);
                     return (
                       <div
@@ -267,16 +289,30 @@ export function StepTeamProfile({
                               {lv}
                             </button>
                           ))}
+                          {additional && (
+                            <button
+                              type="button"
+                              aria-label={`Xóa kỹ năng ${skillName} của ${member.name}`}
+                              className="rounded p-1 text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
+                              onClick={() => updateMemberField(member.id, { skills: member.skills.filter((skill) => skill.skillName !== skillName) })}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
                   })}
-                  {skillNames.length === 0 && (
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      Chưa có kỹ năng yêu cầu từ bước phân tích đề.
-                    </div>
-                  )}
                 </div>
+                <form className="flex items-center gap-2" onSubmit={(event) => addMemberSkill(event, member)}>
+                  <input name="skillName" required placeholder="Tên kỹ năng"
+                    aria-label={`Kỹ năng mới của ${member.name}`}
+                    onInput={(event) => event.currentTarget.setCustomValidity('')}
+                    className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900" />
+                  <button type="submit" className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">
+                    Thêm kỹ năng
+                  </button>
+                </form>
               </div>
             </div>
           </section>

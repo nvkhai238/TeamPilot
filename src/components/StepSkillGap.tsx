@@ -7,11 +7,12 @@ import {
   Loader2,
   RefreshCw,
   UserPlus,
-  X,
 } from 'lucide-react';
-import type { SkillGapEntry, SkillGapStatus, TeamMember } from '../types/teampilot.ts';
+import type { CompetitionAnalysis, SkillGapEntry, SkillGapStatus, TeamMember } from '../types/teampilot.ts';
+import { summarizeSkillGapRisk } from '../utils/teampilotLogic.ts';
 
 interface StepSkillGapProps {
+  analysis: CompetitionAnalysis;
   skillGaps: SkillGapEntry[];
   members: TeamMember[];
   skillGapSource: 'ai' | 'demo' | 'computed' | null;
@@ -61,6 +62,7 @@ function getMatrixCellStyle(memberLevel: number, requiredLevel: number): string 
 }
 
 export function StepSkillGap({
+  analysis,
   skillGaps,
   members,
   skillGapSource,
@@ -81,28 +83,16 @@ export function StepSkillGap({
 
   const [selectedSkillId, setSelectedSkillId] = useState<string | null>(defaultSelected);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
-  const [teamMatchingSkill, setTeamMatchingSkill] = useState<SkillGapEntry | null>(null);
 
   const selectedGap =
     skillGaps.find((g) => g.skillId === selectedSkillId) ?? skillGaps[0] ?? null;
+  const selectedHolder = selectedGap?.holders.find((holder) => holder.memberId === selectedMemberId);
 
   const sufficientCount = skillGaps.filter((g) => g.status === 'Đủ').length;
   const thinCount = skillGaps.filter((g) => g.status === 'Mỏng').length;
   const missingCount = skillGaps.filter((g) => g.status === 'Thiếu').length;
 
-  const topGaps = [...skillGaps]
-    .filter((g) => g.status !== 'Đủ')
-    .sort((a, b) => {
-      const rank = { Thiếu: 0, Mỏng: 1, Đủ: 2 };
-      if (rank[a.status] !== rank[b.status]) return rank[a.status] - rank[b.status];
-      return b.rubricPointsAtRisk - a.rubricPointsAtRisk;
-    })
-    .slice(0, 3);
-
-  const totalRubricAtRisk = skillGaps.reduce(
-    (sum, g) => Math.max(sum, g.rubricPointsAtRisk),
-    0
-  );
+  const { topGaps, criteria, totalPoints } = summarizeSkillGapRisk(skillGaps, analysis.requiredSkills, analysis.rubric);
 
   return (
     <div className="space-y-6">
@@ -194,15 +184,15 @@ export function StepSkillGap({
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Điểm Rubric chịu rủi ro cao nhất
+            Điểm rubric có nguy cơ bị ảnh hưởng
           </div>
           <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-50">
-            {totalRubricAtRisk} điểm
+            {totalPoints} điểm
           </div>
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            {topGaps[0]
-              ? `Tác động từ lỗ hổng "${skillGaps.find((gap) => gap.status !== 'Đủ' && gap.rubricPointsAtRisk === totalRubricAtRisk)?.skillName}".`
-              : skillGaps.length ? 'Đội hiện đang phủ đều các kỹ năng yêu cầu.' : 'Chưa có kỹ năng yêu cầu từ đề bài.'}
+            {criteria.length
+              ? criteria.map(({ name, weight }) => `${name} (${weight} điểm)`).join(', ')
+              : 'Chưa có tiêu chí rubric liên quan đến lỗ hổng.'}
           </p>
         </div>
 
@@ -229,7 +219,7 @@ export function StepSkillGap({
                         : 'text-amber-600 dark:text-amber-400'
                     }`}
                   >
-                    {g.status} · {g.bestTeamLevel}/{g.requiredLevel}
+                    {g.status} · {g.bestTeamLevel}/{g.requiredLevel} · {g.rubricPointsAtRisk} điểm
                   </span>
                 </li>
               ))}
@@ -356,6 +346,7 @@ export function StepSkillGap({
                                 setSelectedMemberId(m.id);
                               }}
                               aria-label={`${gap.skillName} - ${m.name}: mức ${lv}/5`}
+                              aria-pressed={isCellActive}
                               className={`w-full rounded-md border py-2 font-mono text-sm font-semibold tabular-nums transition-transform hover:scale-[1.03] ${cellClass} ${
                                 isCellActive
                                   ? 'ring-2 ring-blue-500 ring-offset-1 ring-offset-white dark:ring-offset-slate-900'
@@ -401,21 +392,16 @@ export function StepSkillGap({
                 </div>
               </div>
 
-              {selectedMemberId && (
-                <div className="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-800 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200">
-                  Đang chọn:{' '}
-                  <strong className="text-blue-900 dark:text-blue-100">
-                    {members.find((m) => m.id === selectedMemberId)?.name}
-                  </strong>{' '}
-                  — mức{' '}
-                  <span className="font-mono font-semibold tabular-nums">
-                    {selectedGap.holders.find((h) => h.memberId === selectedMemberId)
-                      ?.level ?? 0}
-                    /5
-                  </span>
-                  .
-                </div>
-              )}
+              <div aria-live="polite">
+                {selectedHolder && (
+                  <p className="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-800 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200">
+                    <strong>{selectedHolder.memberName}</strong> đạt {selectedHolder.level}/5 với kỹ năng này.
+                    {' '}{selectedHolder.level >= selectedGap.requiredLevel
+                      ? `Đáp ứng mức yêu cầu ${selectedGap.requiredLevel}/5.`
+                      : `Cần thêm ${selectedGap.requiredLevel - selectedHolder.level} bậc để đạt mức yêu cầu ${selectedGap.requiredLevel}/5.`}
+                  </p>
+                )}
+              </div>
 
               <div className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
                 <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
@@ -450,16 +436,14 @@ export function StepSkillGap({
               </div>
 
               {selectedGap.recommendTeamMatching && (
-                <div className="border-t border-slate-200 pt-3 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => setTeamMatchingSkill(selectedGap)}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-700/80 dark:bg-blue-950/70 dark:text-blue-200 dark:hover:bg-blue-900/70 whitespace-nowrap"
-                  >
-                    <UserPlus className="h-4 w-4" />
-                    <span>Tìm thêm thành viên qua Hustly Team Matching</span>
-                  </button>
-                </div>
+                <details key={selectedGap.skillId} className="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-800 dark:border-blue-700 dark:bg-blue-950/70 dark:text-blue-200">
+                  <summary className="cursor-pointer font-semibold">
+                    <UserPlus className="mr-1 inline h-4 w-4" aria-hidden="true" />
+                    Tìm đồng đội qua Hustly Team Matching (Minh họa)
+                  </summary>
+                  <p className="mt-2">Bộ lọc minh họa: {selectedGap.skillName}, tối thiểu mức {selectedGap.requiredLevel}/5.</p>
+                  <p className="mt-1">Bản minh họa chưa kết nối với Hustlyspace.</p>
+                </details>
               )}
             </div>
           ) : (
@@ -469,66 +453,6 @@ export function StepSkillGap({
           )}
         </aside>
       </div>
-
-      {/* Concept modal for Hustly Team Matching loop */}
-      {teamMatchingSkill && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 dark:bg-slate-950/80"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="team-matching-modal-title"
-        >
-          <div className="w-full max-w-lg space-y-4 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-700 dark:bg-slate-900">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-xs font-medium text-blue-600 dark:text-blue-400">
-                  Vòng lặp quay lại Hustlyspace (Minh họa tích hợp)
-                </div>
-                <h2 id="team-matching-modal-title" className="mt-1 text-lg font-bold text-slate-900 dark:text-slate-50">
-                  Yêu cầu tìm thêm thành viên trên Hustly Team Matching
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setTeamMatchingSkill(null)}
-                aria-label="Đóng hộp thoại"
-                className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-950/70 dark:text-slate-300">
-              <div>
-                <span className="font-semibold text-slate-900 dark:text-slate-100">Kỹ năng cần bổ sung: </span>
-                {teamMatchingSkill.skillName} (tối thiểu mức {teamMatchingSkill.requiredLevel}/5)
-              </div>
-              <div>
-                <span className="font-semibold text-slate-900 dark:text-slate-100">Tiêu chí rubric bảo vệ: </span>
-                {teamMatchingSkill.linkedRubricNames.join(', ')} ({teamMatchingSkill.rubricPointsAtRisk} điểm)
-              </div>
-              <div>
-                <span className="font-semibold text-slate-900 dark:text-slate-100">Ghi chú phối hợp: </span>
-                {teamMatchingSkill.coverSuggestion.note}
-              </div>
-            </div>
-
-            <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              Lưu ý: Bản MVP chưa kết nối trực tiếp tài khoản Hustlyspace. Trong quy trình thật, bấm nút này sẽ mở bộ lọc Hustly Team Matching với kỹ năng "{teamMatchingSkill.skillName}" được điền sẵn.
-            </p>
-
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setTeamMatchingSkill(null)}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 dark:hover:bg-blue-500 whitespace-nowrap"
-              >
-                Đã hiểu, quay lại TeamPilot
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

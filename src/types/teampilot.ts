@@ -29,6 +29,7 @@ export interface DeadlineItem {
   label: string;
   datetime: string;
   source: string;
+  sourceQuote?: string;
   isConflict?: boolean;
 }
 
@@ -57,8 +58,10 @@ export interface CompetitionAnalysis {
   competitionName: string;
   track: string;
   objectives: string[];
+  objectiveSourceQuotes?: string[];
   deliverables: DeliverableItem[];
   rules: string[];
+  ruleSourceQuotes?: string[];
   rubric: RubricCriterion[];
   deadlines: DeadlineItem[];
   requiredSkills: RequiredSkill[];

@@ -5,10 +5,17 @@ import type {
   SubmissionItem,
   TeamMember,
 } from '../types/teampilot.ts';
-import { computeSkillGapMatrix } from '../utils/teampilotLogic.ts';
+import { buildSubmissionChecklistFromAnalysis, computeSkillGapMatrix } from '../utils/teampilotLogic.ts';
 
 export const DEMO_BRIEF_TEXT = `CUỘC THI HACK@HUSTLY 2026 — HƯỚNG ENHANCE (HUSTLYSPACE)
 Mục tiêu: Xây dựng sản phẩm giải quyết một vấn đề thực tế cho sinh viên/người tham gia cuộc thi trên hệ sinh thái Hustlyspace. Đội Next404 chọn hướng Enhance: hỗ trợ giai đoạn SAU khi đội đã lập xong nhóm.
+
+Phạm vi demo Next404:
+- Giữ luồng khép kín từ đọc đề đến checklist nộp bài.
+- Minh họa AI qua trích xuất rubric, đối chiếu kỹ năng và giải thích phân công.
+- Không thu thập dữ liệu cá nhân thật.
+- Giữ khóa dịch vụ ở máy chủ.
+- Không bịa số liệu phỏng vấn hay cam kết từ người dùng.
 
 Yêu cầu sản phẩm nộp bài (Deliverables):
 1. Public prototype: Ứng dụng web truy cập công khai, hoạt động ổn định tối thiểu đến hết ngày 20/12/2026.
@@ -35,6 +42,11 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
     'Giải quyết giai đoạn sau khi đã lập đội trên Hustlyspace: biến nhóm mới ghép thành đội hoàn thành và nộp bài đúng hạn.',
     'Không làm lại tính năng tìm đội (Team Matching) hay bảng tin cuộc thi; giữ luồng khép kín từ đọc đề đến checklist nộp bài.',
     'Chứng minh AI mang lại giá trị suy luận thực tế (trích xuất rubric, đối chiếu skill gap, giải thích phân công) thay vì checklist tĩnh.',
+  ],
+  objectiveSourceQuotes: [
+    'Đội Next404 chọn hướng Enhance: hỗ trợ giai đoạn SAU khi đội đã lập xong nhóm.',
+    'Giữ luồng khép kín từ đọc đề đến checklist nộp bài.',
+    'Minh họa AI qua trích xuất rubric, đối chiếu kỹ năng và giải thích phân công.',
   ],
   deliverables: [
     {
@@ -70,6 +82,11 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
     'Không thu thập dữ liệu cá nhân thật của thí sinh trong bản demo công khai.',
     'Mọi API key hoặc bí mật dịch vụ phải giữ ở phía máy chủ, không lộ ra trình duyệt.',
     'Không tự bịa số liệu phỏng vấn, mức độ sẵn sàng chi trả hay cam kết người dùng giả.',
+  ],
+  ruleSourceQuotes: [
+    'Không thu thập dữ liệu cá nhân thật.',
+    'Giữ khóa dịch vụ ở máy chủ.',
+    'Không bịa số liệu phỏng vấn hay cam kết từ người dùng.',
   ],
   rubric: [
     {
@@ -121,6 +138,7 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
       label: 'Cổng nộp bài Dashboard Hustly (Mốc sớm hơn)',
       datetime: '19/12/2026 21:00',
       source: 'Dashboard nộp bài Hustlyspace',
+      sourceQuote: 'Đồng hồ đếm ngược khóa cổng nộp bài lúc 19/12/2026 lúc 21:00.',
       isConflict: true,
     },
     {
@@ -128,6 +146,7 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
       label: 'Hạn nộp trong Booklet cuộc thi',
       datetime: '19/12/2026 23:59',
       source: 'Booklet chính thức (Trang 6)',
+      sourceQuote: 'Hạn chót nộp toàn bộ bài thi là 19/12/2026 lúc 23:59.',
       isConflict: true,
     },
     {
@@ -135,6 +154,7 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
       label: 'Duy trì link Prototype công khai',
       datetime: '20/12/2026 23:59',
       source: 'Booklet chính thức (Trang 4)',
+      sourceQuote: 'Ứng dụng web truy cập công khai, hoạt động ổn định tối thiểu đến hết ngày 20/12/2026.',
       isConflict: false,
     },
   ],
@@ -203,7 +223,7 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
       sourceA: 'Booklet trang 6: 19/12/2026 23:59',
       sourceB: 'Dashboard Hustly: 19/12/2026 21:00',
       suggestedResolution:
-        'Chốt theo mốc an toàn sớm nhất (21:00) và đặt hạn nội bộ lúc 18:00 ngày 19/12 để kịp kiểm tra link ẩn danh.',
+        'Đối chiếu với Ban Tổ Chức và tạm dùng mốc sớm hơn. Dành thêm 3 giờ để đội kiểm tra link ở chế độ ẩn danh.',
       confirmed: false,
     },
   ],
@@ -471,52 +491,35 @@ export const DEMO_TASKS: ExecutionTask[] = [
   },
 ];
 
-export const DEMO_SUBMISSION_CHECKLIST: SubmissionItem[] = [
-  {
-    id: 'sub-deliv-1',
-    deliverableTitle: 'Public Prototype hoạt động đến 20/12',
-    requirement: 'Đường dẫn công khai truy cập được ở chế độ ẩn danh, chạy ổn định tới hết 20/12/2026.',
-    optional: false,
+const DEMO_CHECKLIST_DETAILS: Record<string, Pick<SubmissionItem, 'status' | 'ownerMemberId' | 'warningNote'>> = {
+  'sub-deliv-1': {
     status: 'Not verified',
-    evidenceUrlOrNote: '',
     ownerMemberId: 'mem-khoi',
-    warningNote: 'Hệ thống không tự mở link ngoài; thành viên cần tự test ở cửa sổ ẩn danh và tick xác nhận.',
+    warningNote: 'Thành viên cần tự mở link ở cửa sổ ẩn danh rồi xác nhận.',
   },
-  {
-    id: 'sub-deliv-2',
-    deliverableTitle: 'Founder Memo (tối đa 1 trang A4)',
-    requirement: 'Tóm tắt vấn đề, giải pháp, điểm khác biệt sau Team Matching và giới hạn MVP trong 1 trang A4.',
-    optional: false,
+  'sub-deliv-2': {
     status: 'Not verified',
-    evidenceUrlOrNote: '',
     ownerMemberId: 'mem-vy',
     warningNote: 'Kiểm tra lại định dạng PDF không tràn sang trang 2 trước khi tải lên.',
   },
-  {
-    id: 'sub-deliv-3',
-    deliverableTitle: 'Video Demo & Pitch (tối đa 3 phút)',
-    requirement: 'Quay luồng sử dụng thực tế end-to-end kèm thuyết minh rõ ràng, tổng thời lượng <= 3:00.',
-    optional: false,
+  'sub-deliv-3': {
     status: 'Missing',
-    evidenceUrlOrNote: '',
     ownerMemberId: 'mem-vy',
-    warningNote: 'Hạng mục rủi ro cao do lỗ hổng kỹ năng Video Editing & Pitching — cần hoàn thành trước 17:00 ngày 19/12.',
+    warningNote: 'Rà soát thời lượng video trước hạn nội bộ do đội đang thiếu kỹ năng quay dựng.',
   },
-  {
-    id: 'sub-deliv-4',
-    deliverableTitle: 'Public Repository (Tùy chọn)',
-    requirement: 'Kho mã nguồn công khai kèm README hướng dẫn chạy và biến môi trường mẫu.',
-    optional: true,
+  'sub-deliv-4': {
     status: 'Not verified',
-    evidenceUrlOrNote: '',
     ownerMemberId: 'mem-ha',
-    warningNote: 'Tùy chọn; kiểm tra kỹ không commit file .env hoặc khóa bí mật.',
+    warningNote: 'Rà soát kho mã nguồn công khai để bảo vệ khóa bí mật.',
   },
-];
+};
+
+export const DEMO_SUBMISSION_CHECKLIST = buildSubmissionChecklistFromAnalysis(DEMO_ANALYSIS, DEMO_TEAM_MEMBERS)
+  .map((item) => ({ ...item, ...DEMO_CHECKLIST_DETAILS[item.id] }));
 
 export const SYNTHETIC_ORGANIZER_TEAMS = [
   {
-    teamName: 'Next404 (Đội hiện tại · Giả lập)',
+    teamName: 'Next404 (Giả lập)',
     track: 'Enhance',
     progressPercent: 20,
     criticalGap: 'Video Editing & Pitching (Thiếu)',
@@ -529,7 +532,7 @@ export const SYNTHETIC_ORGANIZER_TEAMS = [
     progressPercent: 68,
     criticalGap: 'Đủ kỹ năng',
     deadlineStatus: 'Đúng tiến độ nội bộ',
-    supportRequest: 'Không có yêu cầu hỗ trợ',
+    supportRequest: null,
   },
   {
     teamName: 'SkillBridge (Giả lập)',

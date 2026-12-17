@@ -268,6 +268,9 @@ test('brief route forwards pasted text and PDF, and retries malformed model cont
     assert.equal(pasted.status, 200);
     assert.equal(pasted.payload.analysis?.dataSourceLabel, 'ai');
     assert.equal(pasted.payload.analysis?.conflicts[0].confirmed, false);
+    assert.deepEqual(pasted.payload.analysis?.objectiveSourceQuotes, DEMO_ANALYSIS.objectiveSourceQuotes);
+    assert.deepEqual(pasted.payload.analysis?.ruleSourceQuotes, DEMO_ANALYSIS.ruleSourceQuotes);
+    assert.equal(pasted.payload.analysis?.deadlines[0].sourceQuote, DEMO_ANALYSIS.deadlines[0].sourceQuote);
     assert.equal(messages.length, 2);
     assert.match(String(messages[0]), /Đề bài kiểm thử/);
     assert.equal(messages[0], messages[1]);

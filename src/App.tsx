@@ -9,7 +9,8 @@ import { StepKanban } from './components/StepKanban.tsx';
 import { StepSkillGap } from './components/StepSkillGap.tsx';
 import { StepSubmissionGuardian } from './components/StepSubmissionGuardian.tsx';
 import { StepTeamProfile } from './components/StepTeamProfile.tsx';
-import { createDemoState, createEmptyState, restoreWorkspace, serializeWorkspace } from './utils/workspaceState.ts';
+import { createDemoState, createEmptyState, restoreWorkspace, serializeWorkspace, updateWorkspaceAnalysis } from './utils/workspaceState.ts';
+import { buildWorkspaceMarkdown } from './utils/workspaceMarkdown.ts';
 import type {
   AppStep,
   CompetitionAnalysis,
@@ -238,21 +239,19 @@ export default function App() {
     cancelAiRequest();
     setSkillGapError(null);
     setPlanError(null);
-    setState((prev) => {
-      const changedGaps = updated.requiredSkills !== prev.analysis?.requiredSkills ||
-        updated.rubric !== prev.analysis?.rubric;
-      return {
-        ...prev,
-        analysis: updated,
-        skillGaps: changedGaps
-          ? computeSkillGapMatrix(updated.requiredSkills, prev.members, updated.rubric)
-          : prev.skillGaps,
-        skillGapSource: changedGaps ? 'computed' : prev.skillGapSource,
-        submissionChecklist: updated.deliverables !== prev.analysis?.deliverables
-          ? buildSubmissionChecklistFromAnalysis(updated, prev.members, prev.submissionChecklist, prev.analysis?.deliverables)
-          : prev.submissionChecklist,
-      };
-    });
+    setState((prev) => updateWorkspaceAnalysis(prev, updated));
+  };
+
+  const handleDownloadMarkdown = () => {
+    const blob = new Blob([buildWorkspaceMarkdown(state)], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'teampilot-ke-hoach-va-checklist.md';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleMembersChange = (updatedMembers: TeamMember[]) => {
@@ -464,6 +463,7 @@ export default function App() {
 
           {state.activeStep === 'skillgap' && state.analysis && (
             <StepSkillGap
+              analysis={state.analysis}
               skillGaps={state.skillGaps}
               members={state.members}
               skillGapSource={state.skillGapSource}
@@ -511,6 +511,7 @@ export default function App() {
               members={state.members}
               checklist={state.submissionChecklist}
               internalDeadline={state.internalDeadline}
+              onDownloadMarkdown={handleDownloadMarkdown}
               onChangeChecklist={(submissionChecklist: SubmissionItem[]) =>
                 setState((prev) => ({ ...prev, submissionChecklist }))
               }
@@ -523,7 +524,7 @@ export default function App() {
           )}
 
           {state.activeStep === 'organizer' && (
-            <OrganizerOverview currentTeamProgress={kanbanProgress.progressPercent} />
+            <OrganizerOverview />
           )}
         </main>
       </div>

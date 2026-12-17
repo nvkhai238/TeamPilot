@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDemoState, createEmptyState, restoreWorkspace, serializeWorkspace } from './workspaceState.ts';
+import { createDemoState, createEmptyState, restoreWorkspace, serializeWorkspace, updateWorkspaceAnalysis } from './workspaceState.ts';
 import { computeKanbanProgress } from './teampilotLogic.ts';
 
 test('demo initializes once, persists Kanban and checklist changes, and can be reset', () => {
@@ -10,6 +10,8 @@ test('demo initializes once, persists Kanban and checklist changes, and can be r
   assert.deepEqual(demo.analysis?.rubric.map((item) => item.weight), [25, 20, 20, 15, 10, 10]);
   assert.equal(demo.members.length, 4);
   assert.ok(demo.members.every((member) => member.isSynthetic));
+  assert.deepEqual(demo.submissionChecklist.map(({ requirement }) => requirement),
+    demo.analysis?.deliverables.map(({ requirement }) => requirement));
 
   demo.activeStep = 'kanban';
   demo.tasks[1].status = 'done';
@@ -26,6 +28,25 @@ test('demo initializes once, persists Kanban and checklist changes, and can be r
   assert.equal(reset.isDemoMode, false);
   assert.equal(reset.tasks.length, 0);
   assert.equal(createDemoState().tasks[1].status, 'doing');
+});
+
+test('workspace brief edits update the checklist, current task priorities and automatic deadline', () => {
+  const state = createDemoState();
+  const brief = state.analysis!;
+  const updated = {
+    ...brief,
+    deliverables: brief.deliverables.slice(1),
+    rubric: brief.rubric.map((item) => item.id === 'rubric-feasibility' ? { ...item, name: 'Khả thi', weight: 30 } : item),
+    deadlines: brief.deadlines.map((item, index) => index === 0 ? { ...item, datetime: '19/12/2026 20:00' } : item),
+  };
+  const result = updateWorkspaceAnalysis(state, updated);
+  assert.equal(result.submissionChecklist.length, 3);
+  assert.equal(result.submissionChecklist[1].status, 'Missing');
+  assert.equal(result.tasks[0].linkedRubricWeight, 30);
+  assert.equal(result.tasks[0].linkedRubricName, 'Khả thi');
+  assert.equal(result.tasks[0].status, 'done');
+  assert.equal(result.internalDeadline, '19/12/2026 17:00');
+  assert.equal(updateWorkspaceAnalysis({ ...state, internalDeadline: 'Hạn riêng của đội' }, updated).internalDeadline, 'Hạn riêng của đội');
 });
 
 test('unreadable saved workspaces fall back to the import step', () => {

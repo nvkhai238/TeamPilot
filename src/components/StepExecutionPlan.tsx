@@ -2,6 +2,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Info, Loader2, RefreshCw } fro
 import type { ExecutionTask, TeamMember } from '../types/teampilot.ts';
 import {
   computeMemberWorkloads,
+  evaluateBackupAssignmentWarning,
   evaluateTaskReassignmentWarning,
 } from '../utils/teampilotLogic.ts';
 
@@ -187,7 +188,8 @@ export function StepExecutionPlan({
             members,
             planningDays
           );
-          const hasWarning = warning.messages.length > 0;
+          const warnings = [...warning.messages, ...evaluateBackupAssignmentWarning(task, tasks, members, planningDays)];
+          const hasWarning = warnings.length > 0;
           const assignee = members.find((member) => member.id === task.assigneeId);
 
           return (
@@ -277,7 +279,7 @@ export function StepExecutionPlan({
                     <span>Cảnh báo phân công hiện tại</span>
                   </div>
                   <ul className="list-disc space-y-0.5 pl-5">
-                    {warning.messages.map((msg, i) => (
+                    {warnings.map((msg, i) => (
                       <li key={i}>{msg}</li>
                     ))}
                   </ul>

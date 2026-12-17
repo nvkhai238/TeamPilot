@@ -1,17 +1,18 @@
-import { AlertCircle, AlertTriangle, CheckCircle2, Clock, ShieldCheck } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Clock, Download, ShieldCheck } from 'lucide-react';
 import type {
   ChecklistStatus,
   CompetitionAnalysis,
   SubmissionItem,
   TeamMember,
 } from '../types/teampilot.ts';
-import { evaluateSubmissionReadiness } from '../utils/teampilotLogic.ts';
+import { CHECKLIST_STATUS_LABELS, evaluateSubmissionReadiness, suggestInternalDeadline } from '../utils/teampilotLogic.ts';
 
 interface StepSubmissionGuardianProps {
   analysis: CompetitionAnalysis;
   members: TeamMember[];
   checklist: SubmissionItem[];
   internalDeadline: string;
+  onDownloadMarkdown: () => void;
   onChangeChecklist: (items: SubmissionItem[]) => void;
   onChangeInternalDeadline: (value: string) => void;
   onConfirmConflict: (conflictId: string) => void;
@@ -19,22 +20,18 @@ interface StepSubmissionGuardianProps {
 
 const STATUS_OPTIONS: Array<{
   value: ChecklistStatus;
-  label: string;
   activeClass: string;
 }> = [
   {
     value: 'Missing',
-    label: 'Thiếu',
     activeClass: 'border-red-300 bg-red-50 font-semibold text-red-800 dark:border-red-700 dark:bg-red-950/70 dark:text-red-200',
   },
   {
     value: 'Not verified',
-    label: 'Chưa xác minh',
     activeClass: 'border-amber-300 bg-amber-50 font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200',
   },
   {
     value: 'User-confirmed',
-    label: 'Đã xác nhận',
     activeClass: 'border-emerald-300 bg-emerald-50 font-semibold text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-200',
   },
 ];
@@ -44,11 +41,13 @@ export function StepSubmissionGuardian({
   members,
   checklist,
   internalDeadline,
+  onDownloadMarkdown,
   onChangeChecklist,
   onChangeInternalDeadline,
   onConfirmConflict,
 }: StepSubmissionGuardianProps) {
   const readiness = evaluateSubmissionReadiness(checklist, analysis.conflicts);
+  const flaggedDeadlines = analysis.deadlines.filter(({ isConflict }) => isConflict);
 
   const updateItem = (id: string, patch: Partial<SubmissionItem>) => {
     onChangeChecklist(
@@ -75,29 +74,39 @@ export function StepSubmissionGuardian({
           </h1>
         </div>
 
-        <div
-          className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold whitespace-nowrap ${
-            readiness.isReadyToSubmit
-              ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-200'
-              : 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200'
-          }`}
-        >
-          {readiness.isReadyToSubmit ? (
-            <>
-              <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              <span>Đã xác nhận các mục bắt buộc</span>
-            </>
-          ) : checklist.length === 0 && readiness.unconfirmedConflicts === 0 ? (
-            <span>Chưa có hạng mục để rà soát</span>
-          ) : (
-            <>
-              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-              <span>
-                Còn {readiness.requiredIncomplete} mục bắt buộc &{' '}
-                {readiness.unconfirmedConflicts} xung đột
-              </span>
-            </>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold whitespace-nowrap ${
+              readiness.isReadyToSubmit
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-200'
+                : 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200'
+            }`}
+          >
+            {readiness.isReadyToSubmit ? (
+              <>
+                <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <span>Đã xác nhận các mục bắt buộc</span>
+              </>
+            ) : checklist.length === 0 && readiness.unconfirmedConflicts === 0 ? (
+              <span>Chưa có hạng mục để rà soát</span>
+            ) : (
+              <>
+                <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                <span>
+                  Còn {readiness.requiredIncomplete} mục bắt buộc &{' '}
+                  {readiness.unconfirmedConflicts} xung đột
+                </span>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onDownloadMarkdown}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Tải kế hoạch và checklist (.md)
+          </button>
         </div>
       </div>
 
@@ -120,7 +129,7 @@ export function StepSubmissionGuardian({
               htmlFor="internal-deadline-input"
               className="font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap"
             >
-              Hạn nội bộ đề xuất:
+              Hạn nội bộ của đội
             </label>
             <input
               id="internal-deadline-input"
@@ -131,6 +140,19 @@ export function StepSubmissionGuardian({
             />
           </div>
         </div>
+        <p className="text-xs text-slate-600 dark:text-slate-300">
+          <strong>Đề xuất của TeamPilot:</strong> {suggestInternalDeadline(analysis)}
+        </p>
+        {flaggedDeadlines.length > 0 && (
+          <div className="space-y-1 text-xs text-amber-800 dark:text-amber-200">
+            <h3 className="font-semibold">Mốc hạn nộp có mâu thuẫn</h3>
+            <ul className="list-disc space-y-1 pl-5">
+              {flaggedDeadlines.map((deadline) => (
+                <li key={deadline.id}>{deadline.label}: {deadline.datetime || 'Chưa rõ thời điểm'}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {analysis.conflicts.map((cf) => (
           <div
@@ -222,7 +244,7 @@ export function StepSubmissionGuardian({
                             : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
                         }`}
                       >
-                        {opt.label}
+                        {CHECKLIST_STATUS_LABELS[opt.value]}
                       </button>
                     );
                   })}

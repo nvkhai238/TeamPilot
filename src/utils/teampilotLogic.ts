@@ -1,5 +1,6 @@
 import type {
   BriefConflict,
+  ChecklistStatus,
   CompetitionAnalysis,
   ExecutionTask,
   MemberWorkloadSummary,
@@ -43,10 +44,24 @@ export function getMemberSkillLevel(member: TeamMember, skillName: string): numb
   return exact || related;
 }
 
-function getLinkedRubric(ids: string[], names: string[], rubric: RubricCriterion[]) {
+export function getLinkedRubric(ids: string[], names: string[], rubric: RubricCriterion[]) {
   if (ids.length) return rubric.filter((criterion) => ids.includes(criterion.id));
   const normalizedNames = names.map(normalizeSkillName).filter(Boolean);
   return rubric.filter((criterion) => normalizedNames.includes(normalizeSkillName(criterion.name)));
+}
+
+export function summarizeSkillGapRisk(gaps: SkillGapEntry[], requiredSkills: RequiredSkill[], rubric: RubricCriterion[]) {
+  const atRisk = gaps.filter(({ status }) => status !== 'Đủ');
+  const rank = { Thiếu: 0, Mỏng: 1, Đủ: 2 };
+  const topGaps = atRisk
+    .sort((a, b) => rank[a.status] - rank[b.status] || b.rubricPointsAtRisk - a.rubricPointsAtRisk)
+    .slice(0, 3);
+  const atRiskIds = new Set(atRisk.map(({ skillId }) => skillId));
+  const criteriaIds = new Set(requiredSkills
+    .filter(({ id }) => atRiskIds.has(id))
+    .flatMap((skill) => getLinkedRubric(skill.linkedRubricIds, skill.linkedRubricNames, rubric).map(({ id }) => id)));
+  const criteria = rubric.filter(({ id }) => criteriaIds.has(id));
+  return { topGaps, criteria, totalPoints: criteria.reduce((sum, { weight }) => sum + weight, 0) };
 }
 
 /**
@@ -267,6 +282,25 @@ export function computeKanbanProgress(tasks: ExecutionTask[]): {
   };
 }
 
+export function evaluateBackupAssignmentWarning(
+  task: ExecutionTask,
+  tasks: ExecutionTask[],
+  members: TeamMember[],
+  planningDays: number,
+): string[] {
+  if (!task.backupAssigneeId) return [];
+  const projected = { ...task, assigneeId: task.backupAssigneeId };
+  const projectedTasks = tasks.map((item) => item.id === task.id ? projected : item);
+  const { messages } = evaluateTaskReassignmentWarning(projected, projectedTasks, members, planningDays);
+  return messages.map((message) => `Nếu người dự phòng tiếp nhận: ${message}`);
+}
+
+export const CHECKLIST_STATUS_LABELS: Record<ChecklistStatus, string> = {
+  Missing: 'Thiếu',
+  'Not verified': 'Chưa xác minh',
+  'User-confirmed': 'Đã xác nhận',
+};
+
 export function evaluateSubmissionReadiness(
   checklist: SubmissionItem[],
   conflicts: BriefConflict[]
@@ -341,6 +375,28 @@ export function buildSubmissionChecklistFromAnalysis(
   });
 }
 
+export function suggestInternalDeadline(analysis: Pick<CompetitionAnalysis, 'deadlines' | 'suggestedInternalDeadline'>): string {
+  const flagged = analysis.deadlines.filter((deadline) => deadline.isConflict);
+  const relativeSuggestion = 'Trước mốc hạn nộp sớm nhất ít nhất 3 giờ';
+  if (!flagged.length) return analysis.suggestedInternalDeadline.trim() || relativeSuggestion;
+
+  const times = flagged.map(({ datetime }) => {
+    const value = datetime.trim();
+    const local = /^(\d{1,2})\/(\d{1,2})\/(\d{4}) +(\d{2}):(\d{2})$/.exec(value);
+    const iso = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})$/.exec(value);
+    const parts = local ? [local[3], local[2], local[1], local[4], local[5]] : iso?.slice(1);
+    if (!parts) return NaN;
+    const [year, month, day, hour, minute] = parts.map(Number);
+    // Treat the brief's local clock as a wall time, independent of the device timezone.
+    const time = new Date(Date.UTC(year, month - 1, day, hour, minute));
+    return time.getUTCFullYear() === year && time.getUTCMonth() === month - 1 && time.getUTCDate() === day &&
+      time.getUTCHours() === hour && time.getUTCMinutes() === minute ? time.getTime() : NaN;
+  });
+  if (times.some(Number.isNaN)) return relativeSuggestion;
+  const [date, time] = new Date(Math.min(...times) - 3 * 60 * 60 * 1000).toISOString().split('T');
+  return `${date.split('-').reverse().join('/')} ${time.slice(0, 5)}`;
+}
+
 type JsonRecord = Record<string, unknown>;
 
 function isRecord(value: unknown): value is JsonRecord {
@@ -357,6 +413,11 @@ function hasStrings(row: JsonRecord, keys: string[]): boolean {
 
 function isStringList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(isText);
+}
+
+function hasAlignedSourceQuotes(findings: string[], quotes: unknown): boolean {
+  return quotes === undefined || (Array.isArray(quotes) && quotes.length === findings.length &&
+    quotes.every((quote) => typeof quote === 'string'));
 }
 
 function isNumberInRange(value: unknown, min: number, max: number): value is number {
@@ -383,6 +444,8 @@ function hasOptionalType(row: JsonRecord, key: string, type: 'string' | 'boolean
 export function validateBriefAnalysisPayload(raw: unknown): CompetitionAnalysis | null {
   if (!isRecord(raw) || !isText(raw.competitionName) || !hasStrings(raw, ['track', 'suggestedInternalDeadline']) ||
     !isStringList(raw.objectives) || !isStringList(raw.rules) ||
+    !hasAlignedSourceQuotes(raw.objectives, raw.objectiveSourceQuotes) ||
+    !hasAlignedSourceQuotes(raw.rules, raw.ruleSourceQuotes) ||
     !isNumberInRange(raw.planningDays, 1, 30) || !Number.isInteger(raw.planningDays)) return null;
 
   if (!checkRows(raw.rubric, (row) =>
@@ -393,7 +456,7 @@ export function validateBriefAnalysisPayload(raw: unknown): CompetitionAnalysis 
     hasOptionalType(row, 'optional', 'boolean') && hasOptionalType(row, 'sourceQuote', 'string')
   ) || !checkRows(raw.deadlines, (row) =>
     isText(row.label) && isText(row.datetime) && hasStrings(row, ['source']) &&
-    hasOptionalType(row, 'isConflict', 'boolean')
+    hasOptionalType(row, 'isConflict', 'boolean') && hasOptionalType(row, 'sourceQuote', 'string')
   ) || !checkRows(raw.requiredSkills, (row) =>
     isText(row.name) && isSkillLevel(row.requiredLevel) && hasStrings(row, ['importance']) &&
     isStringList(row.linkedRubricIds) && isStringList(row.linkedRubricNames) &&
@@ -426,7 +489,7 @@ export function validateBriefAnalysisPayload(raw: unknown): CompetitionAnalysis 
     ...brief,
     competitionName: brief.competitionName.trim(),
     conflicts,
-    suggestedInternalDeadline: brief.suggestedInternalDeadline.trim() || 'Trước hạn nộp chính thức ít nhất 3 giờ',
+    suggestedInternalDeadline: suggestInternalDeadline(brief),
     dataSourceLabel: 'ai',
     analyzedAt: new Date().toISOString(),
   };

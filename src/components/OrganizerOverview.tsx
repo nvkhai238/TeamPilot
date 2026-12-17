@@ -1,34 +1,24 @@
-import { Info } from 'lucide-react';
 import { SYNTHETIC_ORGANIZER_TEAMS } from '../data/demoHackHustly.ts';
 
-interface OrganizerOverviewProps {
-  currentTeamProgress: number;
-}
-
-export function OrganizerOverview({ currentTeamProgress }: OrganizerOverviewProps) {
-  const rows = SYNTHETIC_ORGANIZER_TEAMS.map((row, idx) =>
-    idx === 0 ? { ...row, progressPercent: currentTeamProgress } : row
-  );
+export function OrganizerOverview() {
+  const rows = SYNTHETIC_ORGANIZER_TEAMS;
+  const averageProgress = Math.round(rows.reduce((sum, row) => sum + row.progressPercent, 0) / rows.length);
+  const supportCount = rows.filter(({ supportRequest }) => Boolean(supportRequest)).length;
 
   return (
     <div className="space-y-6">
       <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <div className="text-xs font-medium text-amber-700 dark:text-amber-300">
-          Dữ liệu tổng hợp giả lập (P1 · Minh họa góc nhìn Ban Tổ Chức)
+          Dữ liệu giả lập
         </div>
         <h1 className="mt-1 text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
           Tổng quan tiến độ & nhu cầu hỗ trợ của các đội
         </h1>
-        <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-          Giúp Ban Tổ Chức và Mentor kịp thời nhận diện đội đang thiếu kỹ năng hoặc cần hỗ trợ trước giờ khóa cổng. Tuyệt đối không dùng để loại đội tự động.
-        </p>
-      </div>
-
-      <div className="flex items-start gap-2.5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-800 dark:border-blue-800/80 dark:bg-blue-950/50 dark:text-blue-200">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
-        <span>
-          Toàn bộ danh sách dưới đây là dữ liệu giả lập phục vụ demo. Chỉ số của đội Next404 phản ánh trực tiếp tiến độ từ Kanban hiện tại của bạn.
-        </span>
+        <dl className="mt-4 grid gap-3 text-sm text-slate-600 dark:text-slate-300 sm:grid-cols-3">
+          <div><dt>Đội tham gia</dt><dd className="font-semibold">{rows.length}</dd></div>
+          <div><dt>Tiến độ trung bình</dt><dd className="font-semibold">{averageProgress}%</dd></div>
+          <div><dt>Đội cần hỗ trợ</dt><dd className="font-semibold">{supportCount}</dd></div>
+        </dl>
       </div>
 
       <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
@@ -53,7 +43,7 @@ export function OrganizerOverview({ currentTeamProgress }: OrganizerOverviewProp
                 </td>
                 <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">{row.criticalGap}</td>
                 <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">{row.deadlineStatus}</td>
-                <td className="py-3 text-slate-600 dark:text-slate-300">{row.supportRequest}</td>
+                <td className="py-3 text-slate-600 dark:text-slate-300">{row.supportRequest ?? 'Không có yêu cầu hỗ trợ'}</td>
               </tr>
             ))}
           </tbody>
