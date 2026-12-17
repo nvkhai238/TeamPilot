@@ -62,7 +62,7 @@ export function StepTeamProfile({
     if (!trimmedName) return;
 
     const newMember: TeamMember = {
-      id: `mem-${Date.now()}`,
+      id: `mem-${crypto.randomUUID()}`,
       name: trimmedName,
       preferredRole: newMemberRole.trim() || 'Thành viên hỗ trợ',
       availableHoursPerDay: 5,
@@ -90,7 +90,7 @@ export function StepTeamProfile({
             <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
               Quỹ giờ đội: {totalHoursPerDay}h/ngày ({totalSprintCapacity}h trong {planningDays} ngày)
             </span>
-            {isDemoMode && (
+            {(isDemoMode || members.some((member) => member.isSynthetic)) && (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="font-medium text-amber-700 dark:text-amber-300">Dữ liệu giả lập</span>
@@ -215,14 +215,15 @@ export function StepTeamProfile({
                   <input
                     id={`hours-${member.id}`}
                     type="number"
-                    min={1}
-                    max={16}
+                    min={0}
+                    max={24}
+                    step={0.5}
                     value={member.availableHoursPerDay}
                     onChange={(e) =>
                       updateMemberField(member.id, {
                         availableHoursPerDay: Math.max(
-                          1,
-                          Math.min(16, Number(e.target.value) || 1)
+                          0,
+                          Math.min(24, Number(e.target.value) || 0)
                         ),
                       })
                     }
@@ -239,11 +240,11 @@ export function StepTeamProfile({
                   Đánh giá kỹ năng theo yêu cầu đề (mức 1 đến 5)
                 </div>
                 <div className="space-y-2">
-                  {skillNames.map((skillName) => {
-                    const currentLevel = getMemberSkillLevel(member, skillName) || 1;
+                  {requiredSkills.map(({ id, name: skillName }) => {
+                    const currentLevel = getMemberSkillLevel(member, skillName);
                     return (
                       <div
-                        key={skillName}
+                        key={id}
                         className="flex items-center justify-between gap-2 text-xs"
                       >
                         <span className="truncate font-medium text-slate-800 dark:text-slate-200" title={skillName}>

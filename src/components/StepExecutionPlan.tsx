@@ -12,6 +12,7 @@ interface StepExecutionPlanProps {
   planSource: 'ai' | 'demo' | null;
   isGeneratingAi: boolean;
   aiError: string | null;
+  onFallbackToDemo?: () => void;
   onChangeTasks: (tasks: ExecutionTask[]) => void;
   onRegenerateWithAi: () => void;
   onNextStep: () => void;
@@ -24,6 +25,7 @@ export function StepExecutionPlan({
   planSource,
   isGeneratingAi,
   aiError,
+  onFallbackToDemo,
   onChangeTasks,
   onRegenerateWithAi,
   onNextStep,
@@ -37,14 +39,12 @@ export function StepExecutionPlan({
     onChangeTasks(
       tasks.map((t) => {
         if (t.id !== taskId) return t;
-        const nextBackup =
-          t.backupAssigneeId === newAssigneeId
-            ? members.find((m) => m.id !== newAssigneeId)?.id ?? t.assigneeId
-            : t.backupAssigneeId;
+        const nextBackup = t.backupAssigneeId === newAssigneeId ? t.assigneeId : t.backupAssigneeId;
         return {
           ...t,
           assigneeId: newAssigneeId,
           backupAssigneeId: nextBackup,
+          assignmentChangedManually: true,
         };
       })
     );
@@ -64,8 +64,8 @@ export function StepExecutionPlan({
             <span>
               Nguồn kế hoạch:{' '}
               {planSource === 'ai'
-                ? 'Gemini AI tạo theo trọng số rubric'
-                : 'Dữ liệu giả lập HACK@HUSTLY'}
+                ? 'AI tạo theo trọng số rubric'
+                : planSource === 'demo' ? 'Dữ liệu giả lập HACK@HUSTLY' : 'Chưa có kế hoạch'}
             </span>
             <span aria-hidden="true">·</span>
             <span>Ưu tiên theo trọng số rubric từ cao xuống thấp</span>
@@ -87,11 +87,12 @@ export function StepExecutionPlan({
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
-            <span>Tạo lại bằng Gemini AI</span>
+            <span>{tasks.length ? 'Tạo lại bằng AI' : 'Tạo kế hoạch bằng AI'}</span>
           </button>
           <button
             type="button"
             onClick={onNextStep}
+            disabled={!tasks.length}
             className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 dark:hover:bg-blue-500 whitespace-nowrap"
           >
             <span>Mở Kanban tiến độ</span>
@@ -109,6 +110,11 @@ export function StepExecutionPlan({
           <div>
             <span className="font-semibold text-red-900 dark:text-red-100">Lỗi khi tạo kế hoạch bằng AI: </span>
             {aiError}
+            {onFallbackToDemo && (
+              <button type="button" onClick={onFallbackToDemo} className="mt-2 block font-semibold underline">
+                Dùng dữ liệu giả lập HACK@HUSTLY thay cho đề và đội hiện tại
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -181,7 +187,8 @@ export function StepExecutionPlan({
             members,
             planningDays
           );
-          const hasWarning = warning.isOverloaded || warning.isSkillMismatch;
+          const hasWarning = warning.messages.length > 0;
+          const assignee = members.find((member) => member.id === task.assigneeId);
 
           return (
             <article
@@ -228,6 +235,7 @@ export function StepExecutionPlan({
                       onChange={(e) => handleAssigneeChange(task.id, e.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                     >
+                      {!assignee && <option value="" disabled>Chưa gán</option>}
                       {members.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.name}
@@ -244,11 +252,12 @@ export function StepExecutionPlan({
                     </label>
                     <select
                       id={`backup-${task.id}`}
-                      value={task.backupAssigneeId}
+                      value={task.backupAssigneeId === task.assigneeId ? '' : task.backupAssigneeId}
                       onChange={(e) => handleBackupChange(task.id, e.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
                     >
-                      {members.map((m) => (
+                      <option value="">Chưa gán</option>
+                      {members.filter((m) => m.id !== task.assigneeId).map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.name}
                         </option>
@@ -283,18 +292,27 @@ export function StepExecutionPlan({
                     <span>Vì sao chọn người này</span>
                   </div>
                   <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-200">
-                    {task.assignmentReason.summary}
+                    {task.assignmentChangedManually
+                      ? assignee ? 'Đội đã đổi người phụ trách.' : 'Đội cần chọn người phụ trách.'
+                      : `Đề xuất ban đầu: ${task.assignmentReason.summary}`}
                   </p>
                   <div className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
                     <div>
                       <span className="font-medium text-slate-900 dark:text-slate-100">Kỹ năng: </span>
-                      {task.assignmentReason.skillMatch}
+                      {task.requiredSkillName} · {warning.memberSkillLevel}/5 (cần {warning.requiredSkillLevel}/5)
                     </div>
                     <div>
                       <span className="font-medium text-slate-900 dark:text-slate-100">Quỹ giờ & Tải: </span>
-                      {task.assignmentReason.availableHoursNote} · {task.assignmentReason.workloadNote}
+                      {assignee
+                        ? `${assignee.availableHoursPerDay}h/ngày · ${warning.assigneeAssignedHours}h / ${warning.assigneeCapacityHours}h`
+                        : 'Chưa có người phụ trách'}
                     </div>
                   </div>
+                  {!task.assignmentChangedManually && (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {task.assignmentReason.skillMatch} · {task.assignmentReason.availableHoursNote} · {task.assignmentReason.workloadNote}
+                    </p>
+                  )}
                 </div>
 
                 {/* Acceptance criteria & dependencies */}

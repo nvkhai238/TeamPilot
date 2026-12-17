@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Menu, Moon, Play, Sun } from 'lucide-react';
 import { OrganizerOverview } from './components/OrganizerOverview.tsx';
 import { SidebarNav } from './components/SidebarNav.tsx';
@@ -9,14 +9,7 @@ import { StepKanban } from './components/StepKanban.tsx';
 import { StepSkillGap } from './components/StepSkillGap.tsx';
 import { StepSubmissionGuardian } from './components/StepSubmissionGuardian.tsx';
 import { StepTeamProfile } from './components/StepTeamProfile.tsx';
-import {
-  DEMO_ANALYSIS,
-  DEMO_BRIEF_TEXT,
-  DEMO_SKILL_GAPS,
-  DEMO_SUBMISSION_CHECKLIST,
-  DEMO_TASKS,
-  DEMO_TEAM_MEMBERS,
-} from './data/demoHackHustly.ts';
+import { createDemoState, createEmptyState, restoreWorkspace, serializeWorkspace } from './utils/workspaceState.ts';
 import type {
   AppStep,
   CompetitionAnalysis,
@@ -30,12 +23,20 @@ import {
   buildSubmissionChecklistFromAnalysis,
   computeKanbanProgress,
   computeSkillGapMatrix,
+  reconcileTaskAssignments,
 } from './utils/teampilotLogic.ts';
 
 const STORAGE_KEY = 'hustly_teampilot_workspace_v1';
 const THEME_STORAGE_KEY = 'hustly_teampilot_theme_v1';
 
 type ThemeMode = 'light' | 'dark';
+type AiAction = 'analyze-brief' | 'skill-gap' | 'execution-plan';
+
+interface AiResults {
+  analysis: CompetitionAnalysis;
+  skillGaps: SkillGapEntry[];
+  tasks: ExecutionTask[];
+}
 
 function loadInitialTheme(): ThemeMode {
   try {
@@ -56,58 +57,10 @@ const STEP_TITLES: Record<AppStep, string> = {
   organizer: 'Tổng quan BTC (Dữ liệu giả lập)',
 };
 
-function createEmptyState(): TeamPilotWorkspaceState {
-  return {
-    activeStep: 'import',
-    isDemoMode: false,
-    rawBriefText: '',
-    uploadedFileName: null,
-    analysis: null,
-    members: [],
-    skillGaps: [],
-    skillGapSource: null,
-    tasks: [],
-    planSource: null,
-    submissionChecklist: [],
-    internalDeadline: '',
-    lastSavedAt: null,
-  };
-}
-
-function createDemoState(targetStep: AppStep = 'analysis'): TeamPilotWorkspaceState {
-  return {
-    activeStep: targetStep,
-    isDemoMode: true,
-    rawBriefText: DEMO_BRIEF_TEXT,
-    uploadedFileName: null,
-    analysis: structuredClone(DEMO_ANALYSIS),
-    members: structuredClone(DEMO_TEAM_MEMBERS),
-    skillGaps: structuredClone(DEMO_SKILL_GAPS),
-    skillGapSource: 'demo',
-    tasks: structuredClone(DEMO_TASKS),
-    planSource: 'demo',
-    submissionChecklist: structuredClone(DEMO_SUBMISSION_CHECKLIST),
-    internalDeadline: DEMO_ANALYSIS.suggestedInternalDeadline,
-    lastSavedAt: new Date().toISOString(),
-  };
-}
-
 function loadInitialState(): TeamPilotWorkspaceState {
   try {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1') {
-      return createDemoState('analysis');
-    }
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createEmptyState();
-    const parsed = JSON.parse(raw) as Partial<TeamPilotWorkspaceState>;
-    if (!parsed || typeof parsed !== 'object' || !parsed.activeStep) {
-      return createEmptyState();
-    }
-    return {
-      ...createEmptyState(),
-      ...parsed,
-    };
+    const autostart = new URLSearchParams(window.location.search).get('autostart') === '1';
+    return restoreWorkspace(window.localStorage.getItem(STORAGE_KEY), autostart);
   } catch {
     return createEmptyState();
   }
@@ -119,23 +72,17 @@ export default function App() {
   const [pdfBase64, setPdfBase64] = useState<string | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  const [isAnalyzingBrief, setIsAnalyzingBrief] = useState(false);
+  const requestRef = useRef<AbortController | null>(null);
+  const [pendingAction, setPendingAction] = useState<AiAction | null>(null);
   const [briefError, setBriefError] = useState<string | null>(null);
-
-  const [isAnalyzingSkillGap, setIsAnalyzingSkillGap] = useState(false);
   const [skillGapError, setSkillGapError] = useState<string | null>(null);
-
-  const [isGeneratingPlan, setIsGeneratingPlan] = useState(false);
   const [planError, setPlanError] = useState<string | null>(null);
+  const [importVersion, setImportVersion] = useState(0);
 
   // Persist workspace to localStorage
   useEffect(() => {
     try {
-      const toSave: TeamPilotWorkspaceState = {
-        ...state,
-        lastSavedAt: new Date().toISOString(),
-      };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
+      window.localStorage.setItem(STORAGE_KEY, serializeWorkspace(state));
     } catch {
       // Ignore storage quota errors cleanly
     }
@@ -153,55 +100,85 @@ export default function App() {
 
   const kanbanProgress = useMemo(() => computeKanbanProgress(state.tasks), [state.tasks]);
 
-  const handleLoadDemo = () => {
+  const cancelAiRequest = () => {
+    requestRef.current?.abort();
+    requestRef.current = null;
+    setPendingAction(null);
+  };
+
+  const clearWorkspaceInputs = () => {
+    cancelAiRequest();
     setBriefError(null);
     setSkillGapError(null);
     setPlanError(null);
     setPdfBase64(null);
-    setState(createDemoState('analysis'));
+    setImportVersion((version) => version + 1);
+  };
+
+  const handleLoadDemo = (step: AppStep = 'analysis') => {
+    clearWorkspaceInputs();
+    setState(createDemoState(step));
   };
 
   const handleResetDemo = () => {
-    setBriefError(null);
-    setSkillGapError(null);
-    setPlanError(null);
-    setPdfBase64(null);
-    try {
-      window.localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // ignore
+    clearWorkspaceInputs();
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('autostart')) {
+      url.searchParams.delete('autostart');
+      window.history.replaceState(null, '', url);
     }
     setState(createEmptyState());
   };
 
-  const handleAnalyzeBrief = async () => {
-    setBriefError(null);
-    setIsAnalyzingBrief(true);
+  const runAiRequest = async <Key extends keyof AiResults,>(
+    action: AiAction,
+    body: object,
+    key: Key,
+    showError: (message: string | null) => void,
+    applyResult: (result: AiResults[Key]) => void,
+  ) => {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
+    setPendingAction(action);
+    showError(null);
+
     try {
-      const response = await fetch('/api/ai/analyze-brief', {
+      const response = await fetch(`/api/ai/${action}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          briefText: state.rawBriefText,
-          pdfBase64: pdfBase64 ?? undefined,
-          fileName: state.uploadedFileName ?? undefined,
-        }),
+        body: JSON.stringify(body),
+        signal: controller.signal,
       });
-
-      const payload = (await response.json()) as {
-        analysis?: CompetitionAnalysis;
-        error?: string;
-      };
-
-      if (!response.ok || !payload.analysis) {
-        throw new Error(
-          payload.error || 'Không thể phân tích đề bài lúc này. Vui lòng thử lại.'
-        );
+      const payload: unknown = await response.json().catch(() => null);
+      if (controller.signal.aborted) return;
+      const result = (payload as Partial<AiResults> | null)?.[key];
+      if (!response.ok || !result) {
+        const error = (payload as { error?: unknown } | null)?.error;
+        showError(typeof error === 'string' ? error : 'Máy chủ không trả về kết quả AI hợp lệ. Vui lòng thử lại.');
+        return;
       }
+      applyResult(result);
+    } catch {
+      if (!controller.signal.aborted) {
+        showError('Không kết nối được với máy chủ. Vui lòng thử lại.');
+      }
+    } finally {
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        setPendingAction(null);
+      }
+    }
+  };
 
-      const analyzed = payload.analysis;
+  const handleAnalyzeBrief = () => runAiRequest(
+    'analyze-brief',
+    { briefText: state.rawBriefText, pdfBase64: pdfBase64 ?? undefined, fileName: state.uploadedFileName ?? undefined },
+    'analysis',
+    setBriefError,
+    (analyzed) => {
       const starterMembers: TeamMember[] =
-        state.members.length > 0
+        !state.isDemoMode && state.members.length > 0
           ? state.members
           : [
               {
@@ -239,166 +216,101 @@ export default function App() {
               },
             ];
 
-      const matrix = computeSkillGapMatrix(
-        analyzed.requiredSkills,
-        starterMembers,
-        analyzed.rubric
-      );
-      const checklist = buildSubmissionChecklistFromAnalysis(analyzed, starterMembers);
-
+      setSkillGapError(null);
+      setPlanError(null);
       setState((prev) => ({
         ...prev,
         activeStep: 'analysis',
         isDemoMode: false,
         analysis: analyzed,
         members: starterMembers,
-        skillGaps: matrix,
+        skillGaps: computeSkillGapMatrix(analyzed.requiredSkills, starterMembers, analyzed.rubric),
         skillGapSource: 'computed',
         tasks: [],
         planSource: null,
-        submissionChecklist: checklist,
+        submissionChecklist: buildSubmissionChecklistFromAnalysis(analyzed, starterMembers),
         internalDeadline: analyzed.suggestedInternalDeadline,
       }));
-    } catch (err) {
-      setBriefError(
-        err instanceof Error
-          ? err.message
-          : 'Lỗi kết nối máy chủ khi phân tích đề.'
-      );
-    } finally {
-      setIsAnalyzingBrief(false);
     }
-  };
+  );
 
   const handleAnalysisChange = (updated: CompetitionAnalysis) => {
+    cancelAiRequest();
+    setSkillGapError(null);
+    setPlanError(null);
     setState((prev) => {
-      const nextGaps = computeSkillGapMatrix(
-        updated.requiredSkills,
-        prev.members,
-        updated.rubric,
-        prev.skillGaps
-      );
+      const changedGaps = updated.requiredSkills !== prev.analysis?.requiredSkills ||
+        updated.rubric !== prev.analysis?.rubric;
       return {
         ...prev,
         analysis: updated,
-        skillGaps: nextGaps,
+        skillGaps: changedGaps
+          ? computeSkillGapMatrix(updated.requiredSkills, prev.members, updated.rubric)
+          : prev.skillGaps,
+        skillGapSource: changedGaps ? 'computed' : prev.skillGapSource,
+        submissionChecklist: updated.deliverables !== prev.analysis?.deliverables
+          ? buildSubmissionChecklistFromAnalysis(updated, prev.members, prev.submissionChecklist, prev.analysis?.deliverables)
+          : prev.submissionChecklist,
       };
     });
   };
 
   const handleMembersChange = (updatedMembers: TeamMember[]) => {
+    cancelAiRequest();
+    setSkillGapError(null);
+    setPlanError(null);
     setState((prev) => {
-      const nextGaps = prev.analysis
-        ? computeSkillGapMatrix(
-            prev.analysis.requiredSkills,
-            updatedMembers,
-            prev.analysis.rubric,
-            prev.skillGaps
-          )
-        : prev.skillGaps;
+      if (!prev.analysis) return prev;
       return {
         ...prev,
         members: updatedMembers,
-        skillGaps: nextGaps,
+        skillGaps: computeSkillGapMatrix(prev.analysis.requiredSkills, updatedMembers, prev.analysis.rubric),
+        skillGapSource: 'computed',
+        tasks: reconcileTaskAssignments(prev.tasks, updatedMembers),
+        submissionChecklist: prev.submissionChecklist.map((item) => ({
+          ...item,
+          ownerMemberId: updatedMembers.find((member) => member.id === item.ownerMemberId)?.id ?? '',
+        })),
       };
     });
   };
 
-  const handleRunSkillGap = () => {
-    if (!state.analysis) return;
-    const matrix = computeSkillGapMatrix(
-      state.analysis.requiredSkills,
-      state.members,
-      state.analysis.rubric,
-      state.skillGaps
-    );
-    setState((prev) => ({
-      ...prev,
-      skillGaps: matrix,
-      activeStep: 'skillgap',
-    }));
+  const handleRefreshSkillGapWithAi = () => {
+    if (!state.analysis?.requiredSkills.length || !state.members.length) return;
+    void runAiRequest('skill-gap', {
+      analysis: state.analysis,
+      members: state.members,
+    }, 'skillGaps', setSkillGapError, (skillGaps) => {
+      setState((prev) => ({ ...prev, skillGaps, skillGapSource: 'ai' }));
+    });
   };
 
-  const handleRefreshSkillGapWithAi = async () => {
-    if (!state.analysis || state.members.length === 0) return;
-    setSkillGapError(null);
-    setIsAnalyzingSkillGap(true);
-    try {
-      const response = await fetch('/api/ai/skill-gap', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          analysis: state.analysis,
-          members: state.members,
-        }),
-      });
-      const payload = (await response.json()) as {
-        skillGaps?: SkillGapEntry[];
-        error?: string;
-      };
-      if (!response.ok || !payload.skillGaps) {
-        throw new Error(payload.error || 'Không thể phân tích Skill Gap bằng AI.');
-      }
-      setState((prev) => ({
-        ...prev,
-        skillGaps: payload.skillGaps!,
-        skillGapSource: 'ai',
-      }));
-    } catch (err) {
-      setSkillGapError(
-        err instanceof Error ? err.message : 'Lỗi kết nối dịch vụ AI.'
-      );
-    } finally {
-      setIsAnalyzingSkillGap(false);
-    }
+  const handleGeneratePlanWithAi = () => {
+    if (!state.analysis || !state.members.length) return;
+    void runAiRequest('execution-plan', {
+      analysis: { ...state.analysis, suggestedInternalDeadline: state.internalDeadline },
+      members: state.members,
+      skillGaps: state.skillGaps,
+    }, 'tasks', setPlanError, (tasks) => {
+      setState((prev) => ({ ...prev, tasks, planSource: 'ai', activeStep: 'plan' }));
+    });
   };
 
-  const handleGeneratePlanWithAi = async () => {
-    if (!state.analysis || state.members.length === 0) return;
-    setPlanError(null);
-    setIsGeneratingPlan(true);
-    try {
-      const response = await fetch('/api/ai/execution-plan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          analysis: state.analysis,
-          members: state.members,
-          skillGaps: state.skillGaps,
-        }),
-      });
-      const payload = (await response.json()) as {
-        tasks?: ExecutionTask[];
-        error?: string;
-      };
-      if (!response.ok || !payload.tasks) {
-        throw new Error(payload.error || 'Không thể tạo kế hoạch bằng AI.');
-      }
-      setState((prev) => ({
-        ...prev,
-        tasks: payload.tasks!,
-        planSource: 'ai',
-        activeStep: 'plan',
-      }));
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Lỗi kết nối dịch vụ AI.';
-      setPlanError(msg);
-      // If user had no tasks yet, still show plan view with error or keep on skillgap with error
-      setSkillGapError(msg);
-    } finally {
-      setIsGeneratingPlan(false);
-    }
-  };
-
-  const handleProceedToPlan = async () => {
+  const handleProceedToPlan = () => {
     if (state.tasks.length > 0) {
       setState((prev) => ({ ...prev, activeStep: 'plan' }));
-      return;
+    } else {
+      handleGeneratePlanWithAi();
     }
-    await handleGeneratePlanWithAi();
+  };
+
+  const handleTasksChange = (tasks: ExecutionTask[]) => {
+    if (pendingAction === 'execution-plan') cancelAiRequest();
+    setState((prev) => ({ ...prev, tasks }));
   };
 
   const handleConfirmConflict = (conflictId: string) => {
+    if (pendingAction === 'execution-plan') cancelAiRequest();
     setState((prev) => {
       if (!prev.analysis) return prev;
       return {
@@ -426,7 +338,6 @@ export default function App() {
         onSelectStep={(step) => setState((prev) => ({ ...prev, activeStep: step }))}
         hasAnalysis={Boolean(state.analysis)}
         hasMembers={state.members.length > 0}
-        hasSkillGaps={state.skillGaps.length > 0}
         hasTasks={state.tasks.length > 0}
         isDemoMode={state.isDemoMode}
         onResetDemo={handleResetDemo}
@@ -497,7 +408,7 @@ export default function App() {
             {!state.isDemoMode && state.activeStep !== 'import' && (
               <button
                 type="button"
-                onClick={handleLoadDemo}
+                onClick={() => handleLoadDemo()}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
               >
                 <Play className="h-3.5 w-3.5" />
@@ -510,21 +421,24 @@ export default function App() {
         <main className="mx-auto w-full max-w-[1200px] flex-1 p-4 sm:p-6 lg:p-8">
           {state.activeStep === 'import' && (
             <StepImportBrief
+              key={importVersion}
               rawBriefText={state.rawBriefText}
               uploadedFileName={state.uploadedFileName}
               pdfBase64={pdfBase64}
-              onChangeBriefText={(text) =>
-                setState((prev) => ({ ...prev, rawBriefText: text }))
-              }
+              onChangeBriefText={(text) => {
+                setBriefError(null);
+                setState((prev) => ({ ...prev, rawBriefText: text }));
+              }}
               onChangeUploadedFile={(fileName, base64) => {
+                setBriefError(null);
                 setPdfBase64(base64);
                 setState((prev) => ({ ...prev, uploadedFileName: fileName }));
               }}
-              isAnalyzing={isAnalyzingBrief}
+              isAnalyzing={pendingAction === 'analyze-brief'}
               errorMessage={briefError}
               onAnalyzeWithAi={handleAnalyzeBrief}
-              onLoadDemo={handleLoadDemo}
-              onFallbackToDemo={handleLoadDemo}
+              onLoadDemo={() => handleLoadDemo()}
+              onFallbackToDemo={() => handleLoadDemo()}
             />
           )}
 
@@ -532,6 +446,7 @@ export default function App() {
             <StepCompetitionAnalysis
               analysis={state.analysis}
               onChangeAnalysis={handleAnalysisChange}
+              onConfirmConflict={handleConfirmConflict}
               onNextStep={() => setState((prev) => ({ ...prev, activeStep: 'team' }))}
             />
           )}
@@ -543,7 +458,7 @@ export default function App() {
               planningDays={state.analysis.planningDays}
               isDemoMode={state.isDemoMode}
               onChangeMembers={handleMembersChange}
-              onRunSkillGap={handleRunSkillGap}
+              onRunSkillGap={() => setState((prev) => ({ ...prev, activeStep: 'skillgap' }))}
             />
           )}
 
@@ -552,11 +467,14 @@ export default function App() {
               skillGaps={state.skillGaps}
               members={state.members}
               skillGapSource={state.skillGapSource}
-              isLoadingAi={isAnalyzingSkillGap}
+              isLoadingAi={pendingAction === 'skill-gap'}
               aiError={skillGapError}
+              planError={planError}
+              hasTasks={state.tasks.length > 0}
+              onFallbackToDemo={state.isDemoMode ? undefined : () => handleLoadDemo(planError ? 'plan' : 'skillgap')}
               onRefreshWithAi={handleRefreshSkillGapWithAi}
               onGeneratePlan={handleProceedToPlan}
-              isGeneratingPlan={isGeneratingPlan}
+              isGeneratingPlan={pendingAction === 'execution-plan'}
             />
           )}
 
@@ -566,9 +484,10 @@ export default function App() {
               members={state.members}
               planningDays={state.analysis.planningDays}
               planSource={state.planSource}
-              isGeneratingAi={isGeneratingPlan}
+              isGeneratingAi={pendingAction === 'execution-plan'}
               aiError={planError}
-              onChangeTasks={(tasks) => setState((prev) => ({ ...prev, tasks }))}
+              onFallbackToDemo={state.isDemoMode ? undefined : () => handleLoadDemo('plan')}
+              onChangeTasks={handleTasksChange}
               onRegenerateWithAi={handleGeneratePlanWithAi}
               onNextStep={() => setState((prev) => ({ ...prev, activeStep: 'kanban' }))}
             />
@@ -579,7 +498,7 @@ export default function App() {
               tasks={state.tasks}
               members={state.members}
               planningDays={state.analysis.planningDays}
-              onChangeTasks={(tasks) => setState((prev) => ({ ...prev, tasks }))}
+              onChangeTasks={handleTasksChange}
               onNextStep={() =>
                 setState((prev) => ({ ...prev, activeStep: 'submission' }))
               }
@@ -595,9 +514,10 @@ export default function App() {
               onChangeChecklist={(submissionChecklist: SubmissionItem[]) =>
                 setState((prev) => ({ ...prev, submissionChecklist }))
               }
-              onChangeInternalDeadline={(internalDeadline: string) =>
-                setState((prev) => ({ ...prev, internalDeadline }))
-              }
+              onChangeInternalDeadline={(internalDeadline: string) => {
+                if (pendingAction === 'execution-plan') cancelAiRequest();
+                setState((prev) => ({ ...prev, internalDeadline }));
+              }}
               onConfirmConflict={handleConfirmConflict}
             />
           )}

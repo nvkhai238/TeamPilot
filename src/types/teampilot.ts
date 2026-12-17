@@ -136,6 +136,7 @@ export interface ExecutionTask {
   requiredSkillName: string;
   requiredSkillLevel: number;
   assignmentReason: AssignmentReason;
+  assignmentChangedManually?: boolean;
   status: TaskStatus;
 }
 

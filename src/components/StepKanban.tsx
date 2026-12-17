@@ -15,6 +15,8 @@ interface StepKanbanProps {
   onNextStep: () => void;
 }
 
+const TASK_DRAG_TYPE = 'application/x-teampilot-task';
+
 const COLUMNS: Array<{ id: TaskStatus; label: string }> = [
   { id: 'todo', label: 'Cần làm (Todo)' },
   { id: 'doing', label: 'Đang làm (Doing)' },
@@ -29,7 +31,6 @@ export function StepKanban({
   onNextStep,
 }: StepKanbanProps) {
   const [memberFilter, setMemberFilter] = useState<string>('all');
-  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
 
   const progress = computeKanbanProgress(tasks);
   const workloads = computeMemberWorkloads(tasks, members, planningDays);
@@ -158,12 +159,17 @@ export function StepKanban({
           return (
             <section
               key={col.id}
-              onDragOver={(e) => e.preventDefault()}
+              onDragOver={(e) => {
+                if (e.dataTransfer.types.includes(TASK_DRAG_TYPE)) {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                }
+              }}
               onDrop={(e) => {
-                e.preventDefault();
-                if (draggedTaskId) {
-                  moveTask(draggedTaskId, col.id);
-                  setDraggedTaskId(null);
+                const taskId = e.dataTransfer.getData(TASK_DRAG_TYPE);
+                if (taskId) {
+                  e.preventDefault();
+                  moveTask(taskId, col.id);
                 }
               }}
               aria-label={col.label}
@@ -184,14 +190,16 @@ export function StepKanban({
                     members,
                     planningDays
                   );
-                  const hasWarn = warn.isOverloaded || warn.isSkillMismatch;
+                  const hasWarn = warn.messages.length > 0;
 
                   return (
                     <div
                       key={task.id}
                       draggable
-                      onDragStart={() => setDraggedTaskId(task.id)}
-                      onDragEnd={() => setDraggedTaskId(null)}
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData(TASK_DRAG_TYPE, task.id);
+                      }}
                       className="space-y-2.5 rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-950/90"
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -225,7 +233,7 @@ export function StepKanban({
                         <div className="flex items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-800 dark:border-red-800 dark:bg-red-950/60 dark:text-red-200">
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" />
                           <span>
-                            {warn.isOverloaded ? 'Quá tải giờ làm' : 'Lệch kỹ năng yêu cầu'}
+                            {warn.messages.join(' ')}
                           </span>
                         </div>
                       )}

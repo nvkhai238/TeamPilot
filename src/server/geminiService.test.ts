@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { callChatJson, mapGeminiError } from './geminiService.ts';
+import type { Request, Response as ExpressResponse } from 'express';
+import { analyzeBrief } from '../../server.ts';
+import { DEMO_ANALYSIS, DEMO_SKILL_GAPS, DEMO_TASKS, DEMO_TEAM_MEMBERS } from '../data/demoHackHustly.ts';
+import { MAX_PDF_BYTES } from '../utils/briefUpload.ts';
+import { analyzeSkillGapWithGemini, callChatJson, generateExecutionPlanWithGemini, mapGeminiError } from './geminiService.ts';
 
 const ENV_KEYS = [
   'NINEROUTER_BASE_URL',
@@ -228,4 +232,117 @@ test('callChatJson falls back to OpenRouter when 9router fails and preserves las
       ]);
     }
   );
+});
+
+async function postBrief(body: unknown) {
+  let status = 200;
+  let payload: { analysis?: typeof DEMO_ANALYSIS; error?: string; code?: string } = {};
+  const response = {
+    status(code: number) {
+      status = code;
+      return this;
+    },
+    json(value: typeof payload) {
+      payload = value;
+    },
+  };
+  await analyzeBrief({ body } as Request, response as unknown as ExpressResponse, () => {});
+  return { status, payload };
+}
+
+function modelReply(content: string) {
+  return Response.json({ choices: [{ message: { content } }] });
+}
+
+const TEST_PDF = Buffer.from('%PDF-1.7\nstartxref\n0\n%%EOF\n').toString('base64');
+
+test('brief route forwards pasted text and PDF, and retries malformed model content once', async () => {
+  const messages: unknown[] = [];
+  await withStubbedEnvAndFetch({ NINEROUTER_API_KEY: 'stub' }, async (_url, init) => {
+    messages.push(JSON.parse(String(init?.body)).messages[1].content);
+    return messages.length === 1
+      ? modelReply('invalid json')
+      : modelReply(JSON.stringify(DEMO_ANALYSIS));
+  }, async () => {
+    const pasted = await postBrief({ briefText: 'Đề bài kiểm thử' });
+    assert.equal(pasted.status, 200);
+    assert.equal(pasted.payload.analysis?.dataSourceLabel, 'ai');
+    assert.equal(pasted.payload.analysis?.conflicts[0].confirmed, false);
+    assert.equal(messages.length, 2);
+    assert.match(String(messages[0]), /Đề bài kiểm thử/);
+    assert.equal(messages[0], messages[1]);
+
+    assert.equal((await postBrief({ pdfBase64: TEST_PDF, fileName: 'booklet.pdf', briefText: 'Ghi chú' })).status, 200);
+    const fileInput = messages[2] as Array<{ type: string; file?: { filename: string; file_data: string }; text?: string }>;
+    assert.equal(fileInput[0].file?.filename, 'booklet.pdf');
+    assert.equal(fileInput[0].file?.file_data, `data:application/pdf;base64,${TEST_PDF}`);
+    assert.match(fileInput[1].text ?? '', /Ghi chú/);
+  });
+});
+
+test('brief route rejects empty, invalid and oversized input before calling AI', async () => {
+  let calls = 0;
+  await withStubbedEnvAndFetch({ NINEROUTER_API_KEY: 'stub' }, async () => {
+    calls++;
+    return modelReply('{}');
+  }, async () => {
+    for (const [body, status, code] of [
+      [{ briefText: '  ' }, 400, 'EMPTY_INPUT'],
+      [{ pdfBase64: 'data:application/pdf;base64,' }, 400, 'INVALID_PDF'],
+      [{ pdfBase64: '!' + TEST_PDF }, 400, 'INVALID_PDF'],
+      [{ pdfBase64: Buffer.from('plain text').toString('base64') }, 400, 'INVALID_PDF'],
+      [{ pdfBase64: Buffer.alloc(MAX_PDF_BYTES + 1).toString('base64') }, 413, 'FILE_TOO_LARGE'],
+    ] as const) {
+      const result = await postBrief(body);
+      assert.equal(result.status, status);
+      assert.equal(result.payload.code, code);
+    }
+    assert.equal(calls, 0);
+  });
+});
+
+test('brief route distinguishes invalid AI JSON, quota and network errors without returning sample analysis', async () => {
+  for (const [reply, status, code, expectedCalls] of [
+    [() => Response.json({ choices: [] }), 502, 'INVALID_AI_SCHEMA', 2],
+    [() => modelReply(JSON.stringify({ ...DEMO_ANALYSIS, rubric: [null] })), 502, 'INVALID_AI_SCHEMA', 2],
+    [() => new Response('rate limited', { status: 429 }), 429, 'AI_QUOTA_EXCEEDED', 1],
+    [() => { throw new TypeError('fetch failed'); }, 502, 'AI_UPSTREAM_ERROR', 1],
+  ] as const) {
+    let calls = 0;
+    await withStubbedEnvAndFetch({ NINEROUTER_API_KEY: 'stub' }, async () => {
+      calls++;
+      return reply();
+    }, async () => {
+      const result = await postBrief({ briefText: 'Đề kiểm thử' });
+      assert.equal(result.status, status);
+      assert.equal(result.payload.code, code);
+      assert.equal(result.payload.analysis, undefined);
+      assert.match(result.payload.error ?? '', /mẫu|demo/);
+      assert.equal(calls, expectedCalls);
+    });
+  }
+});
+
+test('skill gap and plan retry inconsistent model output and retain valid explanations', async () => {
+  const gaps = DEMO_SKILL_GAPS.map((gap) => ({
+    skillId: gap.skillId,
+    status: gap.status,
+    explanation: gap.explanation,
+    suggestedAction: gap.suggestedAction,
+  }));
+  let calls = 0;
+  await withStubbedEnvAndFetch({ NINEROUTER_API_KEY: 'stub' }, async () => {
+    calls++;
+    return modelReply(JSON.stringify(calls <= 2
+      ? { gaps: calls === 1 ? [null] : gaps }
+      : { tasks: calls === 3 ? [{ ...DEMO_TASKS[0], assigneeId: 'missing' }] : DEMO_TASKS }));
+  }, async () => {
+    const matrix = await analyzeSkillGapWithGemini(DEMO_ANALYSIS, DEMO_TEAM_MEMBERS);
+    assert.equal(matrix.length, gaps.length);
+    assert.equal(matrix[0].bestTeamLevel, DEMO_SKILL_GAPS[0].bestTeamLevel);
+    const tasks = await generateExecutionPlanWithGemini(DEMO_ANALYSIS, DEMO_TEAM_MEMBERS, matrix);
+    assert.equal(tasks[0].status, 'todo');
+    assert.deepEqual(tasks[0].assignmentReason, DEMO_TASKS[0].assignmentReason);
+    assert.equal(calls, 4);
+  });
 });

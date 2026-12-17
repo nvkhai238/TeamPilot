@@ -17,7 +17,6 @@ interface SidebarNavProps {
   onSelectStep: (step: AppStep) => void;
   hasAnalysis: boolean;
   hasMembers: boolean;
-  hasSkillGaps: boolean;
   hasTasks: boolean;
   isDemoMode: boolean;
   onResetDemo: () => void;
@@ -45,7 +44,6 @@ export function SidebarNav({
   onSelectStep,
   hasAnalysis,
   hasMembers,
-  hasSkillGaps,
   hasTasks,
   isDemoMode,
   onResetDemo,
@@ -55,9 +53,9 @@ export function SidebarNav({
   const isStepEnabled = (step: AppStep): boolean => {
     if (step === 'import' || step === 'organizer') return true;
     if (step === 'analysis') return hasAnalysis;
-    if (step === 'team') return hasAnalysis || hasMembers;
+    if (step === 'team') return hasAnalysis;
     if (step === 'skillgap') return hasAnalysis && hasMembers;
-    if (step === 'plan') return hasAnalysis && hasMembers && hasSkillGaps;
+    if (step === 'plan') return hasAnalysis && hasMembers;
     if (step === 'kanban') return hasTasks;
     if (step === 'submission') return hasAnalysis;
     return false;
@@ -167,7 +165,7 @@ export function SidebarNav({
           className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white whitespace-nowrap"
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          <span>Reset demo</span>
+          <span>{isDemoMode ? 'Đặt lại demo' : 'Đặt lại không gian làm việc'}</span>
         </button>
       </div>
     </div>

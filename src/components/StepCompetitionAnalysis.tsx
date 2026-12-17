@@ -5,12 +5,14 @@ import type { CompetitionAnalysis } from '../types/teampilot.ts';
 interface StepCompetitionAnalysisProps {
   analysis: CompetitionAnalysis;
   onChangeAnalysis: (updated: CompetitionAnalysis) => void;
+  onConfirmConflict: (conflictId: string) => void;
   onNextStep: () => void;
 }
 
 export function StepCompetitionAnalysis({
   analysis,
   onChangeAnalysis,
+  onConfirmConflict,
   onNextStep,
 }: StepCompetitionAnalysisProps) {
   const [newObjective, setNewObjective] = useState('');
@@ -89,21 +91,6 @@ export function StepCompetitionAnalysis({
     });
   };
 
-  const confirmConflict = (conflictId: string) => {
-    onChangeAnalysis({
-      ...analysis,
-      conflicts: analysis.conflicts.map((c) =>
-        c.id === conflictId
-          ? {
-              ...c,
-              confirmed: true,
-              chosenResolution: c.chosenResolution || c.suggestedResolution,
-            }
-          : c
-      ),
-    });
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
@@ -112,13 +99,13 @@ export function StepCompetitionAnalysis({
             <span>
               Nguồn dữ liệu:{' '}
               {analysis.dataSourceLabel === 'ai'
-                ? 'Gemini AI trích xuất trực tiếp'
+                ? 'AI trích xuất trực tiếp'
                 : analysis.dataSourceLabel === 'demo'
                 ? 'Dữ liệu giả lập HACK@HUSTLY'
                 : 'Chỉnh sửa thủ công'}
             </span>
             <span aria-hidden="true">·</span>
-            <span>Mọi trường dưới đây đều chỉnh sửa được</span>
+            <span>Đối chiếu và chỉnh sửa kết quả trích xuất</span>
           </div>
           <h1 className="mt-1 text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
             Phân tích đề bài & Rubric chấm điểm
@@ -170,7 +157,7 @@ export function StepCompetitionAnalysis({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => confirmConflict(cf.id)}
+                      onClick={() => onConfirmConflict(cf.id)}
                       className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-amber-700 dark:hover:bg-amber-500 whitespace-nowrap"
                     >
                       Xác nhận hướng xử lý an toàn
@@ -305,7 +292,7 @@ export function StepCompetitionAnalysis({
                       max={100}
                       value={item.weight}
                       onChange={(e) =>
-                        updateRubric(idx, { weight: Number(e.target.value) || 0 })
+                        updateRubric(idx, { weight: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })
                       }
                       className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-sm tabular-nums text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                     />
@@ -436,7 +423,10 @@ export function StepCompetitionAnalysis({
                 <div className="text-xs text-slate-500 dark:text-slate-400">
                   Ảnh hưởng rubric:{' '}
                   <span className="font-medium text-slate-700 dark:text-slate-200">
-                    {sk.linkedRubricNames.join(', ') || 'Chung'}
+                    {analysis.rubric.filter((criterion) => sk.linkedRubricIds.length
+                      ? sk.linkedRubricIds.includes(criterion.id)
+                      : sk.linkedRubricNames.includes(criterion.name)
+                    ).map((criterion) => criterion.name).join(', ') || 'Chung'}
                   </span>
                   {sk.sourceQuote && (
                     <>
@@ -500,6 +490,15 @@ export function StepCompetitionAnalysis({
               Thêm
             </button>
           </div>
+          <label className="block space-y-1 text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span>Quy định cuộc thi</span>
+            <textarea
+              rows={3}
+              value={analysis.rules.join('\n')}
+              onChange={(e) => onChangeAnalysis({ ...analysis, rules: e.target.value.split('\n') })}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
+          </label>
         </div>
 
         <div className="space-y-3">
@@ -520,9 +519,22 @@ export function StepCompetitionAnalysis({
                   <div className="font-semibold">{dl.label}</div>
                   <div className="text-slate-500 dark:text-slate-400">{dl.source}</div>
                 </div>
-                <div className="font-mono font-semibold tabular-nums whitespace-nowrap">
-                  {dl.datetime}
-                </div>
+                <input
+                  type="text"
+                  aria-label={`Thời điểm ${dl.label}`}
+                  value={dl.datetime}
+                  onChange={(e) => {
+                    const datetime = e.target.value;
+                    onChangeAnalysis({
+                      ...analysis,
+                      deadlines: analysis.deadlines.map((item) => item.id === dl.id ? { ...item, datetime } : item),
+                      conflicts: dl.isConflict
+                        ? analysis.conflicts.map((conflict) => ({ ...conflict, confirmed: false, chosenResolution: undefined }))
+                        : analysis.conflicts,
+                    });
+                  }}
+                  className="w-36 rounded-md border border-current px-2 py-1 font-mono font-semibold tabular-nums"
+                />
               </div>
             ))}
           </div>

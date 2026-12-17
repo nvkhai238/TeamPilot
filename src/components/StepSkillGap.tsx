@@ -17,6 +17,9 @@ interface StepSkillGapProps {
   skillGapSource: 'ai' | 'demo' | 'computed' | null;
   isLoadingAi: boolean;
   aiError: string | null;
+  planError: string | null;
+  hasTasks: boolean;
+  onFallbackToDemo?: () => void;
   onRefreshWithAi: () => void;
   onGeneratePlan: () => void;
   isGeneratingPlan: boolean;
@@ -54,10 +57,7 @@ function getMatrixCellStyle(memberLevel: number, requiredLevel: number): string 
   if (memberLevel === requiredLevel - 1 && memberLevel > 1) {
     return 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200';
   }
-  if (memberLevel <= 1) {
-    return 'border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950/70 dark:text-red-200';
-  }
-  return 'border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200';
+  return 'border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950/70 dark:text-red-200';
 }
 
 export function StepSkillGap({
@@ -66,6 +66,9 @@ export function StepSkillGap({
   skillGapSource,
   isLoadingAi,
   aiError,
+  planError,
+  hasTasks,
+  onFallbackToDemo,
   onRefreshWithAi,
   onGeneratePlan,
   isGeneratingPlan,
@@ -96,7 +99,7 @@ export function StepSkillGap({
     })
     .slice(0, 3);
 
-  const totalRubricAtRisk = topGaps.reduce(
+  const totalRubricAtRisk = skillGaps.reduce(
     (sum, g) => Math.max(sum, g.rubricPointsAtRisk),
     0
   );
@@ -109,7 +112,7 @@ export function StepSkillGap({
             <span>
               Đánh giá:{' '}
               {skillGapSource === 'ai'
-                ? 'Gemini AI + đối chiếu ma trận'
+                ? 'AI kết hợp đối chiếu ma trận'
                 : skillGapSource === 'demo'
                 ? 'Dữ liệu giả lập HACK@HUSTLY'
                 : 'Tính toán trực tiếp từ hồ sơ đội'}
@@ -126,7 +129,7 @@ export function StepSkillGap({
           <button
             type="button"
             onClick={onRefreshWithAi}
-            disabled={isLoadingAi || isGeneratingPlan}
+            disabled={!skillGaps.length || isLoadingAi || isGeneratingPlan}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
           >
             {isLoadingAi ? (
@@ -134,12 +137,12 @@ export function StepSkillGap({
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
-            <span>Phân tích bằng Gemini AI</span>
+            <span>Phân tích bằng AI</span>
           </button>
           <button
             type="button"
             onClick={onGeneratePlan}
-            disabled={isGeneratingPlan}
+            disabled={isGeneratingPlan || isLoadingAi}
             className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50 dark:hover:bg-blue-500 whitespace-nowrap"
           >
             {isGeneratingPlan ? (
@@ -149,7 +152,7 @@ export function StepSkillGap({
               </>
             ) : (
               <>
-                <span>Tạo Kế hoạch & Phân công</span>
+                <span>{hasTasks ? 'Mở Kế hoạch & Phân công' : 'Tạo Kế hoạch & Phân công'}</span>
                 <ArrowRight className="h-4 w-4" />
               </>
             )}
@@ -157,15 +160,20 @@ export function StepSkillGap({
         </div>
       </div>
 
-      {aiError && (
+      {(aiError || planError) && (
         <div
           role="alert"
           className="flex items-start gap-2.5 rounded-lg border border-red-300 bg-red-50 p-4 text-xs text-red-800 dark:border-red-800 dark:bg-red-950/60 dark:text-red-200"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
           <div>
-            <span className="font-semibold text-red-900 dark:text-red-100">Không gọi được Gemini AI: </span>
-            {aiError} (Bảng ma trận bên dưới vẫn cập nhật chính xác theo số liệu kỹ năng hiện tại của đội.)
+            {aiError && <p>Không thể phân tích Skill Gap bằng AI. {aiError} Ma trận hiện tại vẫn dùng được.</p>}
+            {planError && <p>Không thể tạo kế hoạch bằng AI. {planError}</p>}
+            {onFallbackToDemo && (
+              <button type="button" onClick={onFallbackToDemo} className="mt-2 font-semibold underline">
+                Dùng dữ liệu giả lập HACK@HUSTLY thay cho đề và đội hiện tại
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -189,12 +197,12 @@ export function StepSkillGap({
             Điểm Rubric chịu rủi ro cao nhất
           </div>
           <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-50">
-            {totalRubricAtRisk} / 100 điểm
+            {totalRubricAtRisk} điểm
           </div>
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
             {topGaps[0]
-              ? `Tác động trực tiếp từ lỗ hổng "${topGaps[0].skillName}".`
-              : 'Đội hiện đang phủ đều các tiêu chí chấm điểm.'}
+              ? `Tác động từ lỗ hổng "${skillGaps.find((gap) => gap.status !== 'Đủ' && gap.rubricPointsAtRisk === totalRubricAtRisk)?.skillName}".`
+              : skillGaps.length ? 'Đội hiện đang phủ đều các kỹ năng yêu cầu.' : 'Chưa có kỹ năng yêu cầu từ đề bài.'}
           </p>
         </div>
 
@@ -206,7 +214,10 @@ export function StepSkillGap({
                 <li key={g.skillId} className="flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => setSelectedSkillId(g.skillId)}
+                    onClick={() => {
+                      setSelectedSkillId(g.skillId);
+                      setSelectedMemberId(null);
+                    }}
                     className="truncate text-left font-medium text-slate-900 hover:text-blue-600 hover:underline dark:text-slate-100 dark:hover:text-blue-400"
                   >
                     {idx + 1}. {g.skillName}

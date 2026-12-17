@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, FileText, Loader2, Play, Upload } from 'lucide-react';
 import { DEMO_BRIEF_TEXT } from '../data/demoHackHustly.ts';
+import { hasPdfMarkers, MAX_PDF_BYTES, MAX_TEXT_CHARS } from '../utils/briefUpload.ts';
 
 interface StepImportBriefProps {
   rawBriefText: string;
@@ -14,8 +15,6 @@ interface StepImportBriefProps {
   onLoadDemo: () => void;
   onFallbackToDemo: () => void;
 }
-
-const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
 export function StepImportBrief({
   rawBriefText,
@@ -32,44 +31,66 @@ export function StepImportBrief({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setFileError(null);
-    const file = e.target.files?.[0];
+  const [isReadingFile, setIsReadingFile] = useState(false);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
+    onChangeUploadedFile(null, null);
+    setFileError(null);
 
-    const isPdfType =
-      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    if (!isPdfType) {
-      setFileError('Chỉ hỗ trợ tệp định dạng PDF (.pdf).');
-      e.target.value = '';
-      return;
-    }
-
+    let validationError: string | null = null;
     if (file.size === 0) {
-      setFileError('Tệp PDF đang rỗng. Vui lòng chọn tệp hợp lệ.');
-      e.target.value = '';
+      validationError = 'Tệp PDF đang rỗng. Vui lòng chọn tệp hợp lệ.';
+    } else if (file.size > MAX_PDF_BYTES) {
+      validationError = 'Tệp vượt quá giới hạn 10 MB. Vui lòng nén nhỏ hơn hoặc dán văn bản.';
+    } else if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      validationError = 'Chỉ hỗ trợ tệp định dạng PDF (.pdf).';
+    }
+    if (validationError) {
+      input.value = '';
+      setFileError(validationError);
+      setIsReadingFile(false);
       return;
     }
 
-    if (file.size > MAX_PDF_BYTES) {
-      setFileError('Tệp vượt quá giới hạn 10 MB. Vui lòng nén nhỏ hơn hoặc dán văn bản.');
-      e.target.value = '';
-      return;
+    const stillSelected = () => fileInputRef.current?.files?.[0] === file;
+    setIsReadingFile(true);
+    try {
+      const [header, trailer] = await Promise.all([
+        file.slice(0, 8).arrayBuffer(),
+        file.slice(-1024).arrayBuffer(),
+      ]);
+      if (!stillSelected()) return;
+      if (!hasPdfMarkers(new Uint8Array(header), new Uint8Array(trailer))) {
+        throw new Error('Tệp tải lên không đúng định dạng PDF hợp lệ.');
+      }
+      const pdfDataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === 'string'
+          ? resolve(reader.result)
+          : reject();
+        reader.onerror = () => reject();
+        reader.readAsDataURL(file);
+      });
+      if (stillSelected()) {
+        onChangeUploadedFile(file.name, pdfDataUrl.slice(pdfDataUrl.indexOf(',') + 1));
+      }
+    } catch (err) {
+      if (stillSelected()) {
+        input.value = '';
+        setFileError(err instanceof Error ? err.message : 'Không đọc được tệp trên trình duyệt. Vui lòng thử lại.');
+        setIsReadingFile(false);
+      }
+    } finally {
+      if (stillSelected()) setIsReadingFile(false);
     }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : '';
-      const base64 = result.includes(',') ? result.split(',')[1] : result;
-      onChangeUploadedFile(file.name, base64);
-    };
-    reader.onerror = () => {
-      setFileError('Không đọc được tệp trên trình duyệt. Vui lòng thử lại.');
-    };
-    reader.readAsDataURL(file);
   };
 
-  const canAnalyze = Boolean(rawBriefText.trim() || pdfBase64) && !isAnalyzing;
+  const briefLength = rawBriefText.trim().length;
+  const isTextTooLong = briefLength > MAX_TEXT_CHARS;
+  const canAnalyze = Boolean(briefLength || pdfBase64) && !isTextTooLong && !isReadingFile && !isAnalyzing;
 
   return (
     <div className="space-y-6">
@@ -112,6 +133,7 @@ export function StepImportBrief({
             <button
               type="button"
               onClick={() => onChangeBriefText(DEMO_BRIEF_TEXT)}
+              disabled={isAnalyzing}
               className="text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300 whitespace-nowrap"
             >
               Điền nhanh văn bản đề HACK@HUSTLY
@@ -126,7 +148,7 @@ export function StepImportBrief({
                 </div>
                 <div>
                   <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                    {uploadedFileName ? uploadedFileName : 'Tải lên Booklet hoặc đề bài PDF'}
+                    {isReadingFile ? 'Đang đọc tệp PDF...' : uploadedFileName || 'Tải lên Booklet hoặc đề bài PDF'}
                   </div>
                   <div className="text-xs text-slate-500 dark:text-slate-400">
                     Định dạng .pdf · Giới hạn tối đa 10 MB
@@ -139,6 +161,7 @@ export function StepImportBrief({
                   type="file"
                   accept="application/pdf,.pdf"
                   onChange={handleFileChange}
+                  disabled={isAnalyzing}
                   className="sr-only"
                   id="brief-pdf-input"
                 />
@@ -151,6 +174,7 @@ export function StepImportBrief({
                 {uploadedFileName && (
                   <button
                     type="button"
+                    disabled={isAnalyzing}
                     onClick={() => {
                       onChangeUploadedFile(null, null);
                       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -181,6 +205,7 @@ export function StepImportBrief({
               id="brief-textarea"
               rows={9}
               value={rawBriefText}
+              readOnly={isAnalyzing}
               onChange={(e) => onChangeBriefText(e.target.value)}
               placeholder="Dán mô tả cuộc thi, tiêu chí chấm điểm (rubric), sản phẩm cần nộp (deliverables) và các mốc thời hạn..."
               className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
@@ -188,10 +213,16 @@ export function StepImportBrief({
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
               <span>Hỗ trợ kết hợp cả PDF lẫn ghi chú bổ sung.</span>
               <span className="font-mono tabular-nums">
-                {rawBriefText.length.toLocaleString('vi-VN')} / 120.000 ký tự
+                {briefLength.toLocaleString('vi-VN')} / {MAX_TEXT_CHARS.toLocaleString('vi-VN')} ký tự
               </span>
             </div>
           </div>
+
+          {isTextTooLong && (
+            <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+              Văn bản vượt quá giới hạn. Vui lòng rút gọn trước khi phân tích.
+            </p>
+          )}
 
           {errorMessage && (
             <div
@@ -201,7 +232,7 @@ export function StepImportBrief({
               <div className="flex items-start gap-2.5">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
                 <div className="space-y-1">
-                  <div className="font-semibold text-red-900 dark:text-red-100">Không thể phân tích bằng Gemini AI</div>
+                  <div className="font-semibold text-red-900 dark:text-red-100">Không thể phân tích bằng AI</div>
                   <p className="text-xs leading-relaxed text-red-800 dark:text-red-200">{errorMessage}</p>
                 </div>
               </div>
@@ -211,7 +242,7 @@ export function StepImportBrief({
                   onClick={onFallbackToDemo}
                   className="rounded-lg border border-red-300 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-700 dark:bg-slate-900 dark:text-red-200 dark:hover:bg-red-900/50 whitespace-nowrap"
                 >
-                  Dùng dữ liệu demo thay thế (không phải kết quả AI trực tiếp)
+                  Dùng dữ liệu giả lập HACK@HUSTLY thay cho đề hiện tại
                 </button>
               </div>
             </div>
@@ -227,7 +258,7 @@ export function StepImportBrief({
               {isAnalyzing ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Đang phân tích đề với Gemini...</span>
+                  <span>Đang phân tích đề bằng AI...</span>
                 </>
               ) : (
                 <>

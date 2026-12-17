@@ -85,8 +85,10 @@ export function StepSubmissionGuardian({
           {readiness.isReadyToSubmit ? (
             <>
               <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              <span>Đủ điều kiện nộp bài</span>
+              <span>Đã xác nhận các mục bắt buộc</span>
             </>
+          ) : checklist.length === 0 && readiness.unconfirmedConflicts === 0 ? (
+            <span>Chưa có hạng mục để rà soát</span>
           ) : (
             <>
               <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
@@ -147,7 +149,7 @@ export function StepSubmissionGuardian({
               {cf.confirmed ? (
                 <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-200 whitespace-nowrap">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>Đã xác nhận hạn an toàn</span>
+                  <span>Đã xác nhận hướng xử lý</span>
                 </span>
               ) : (
                 <button
@@ -155,13 +157,16 @@ export function StepSubmissionGuardian({
                   onClick={() => onConfirmConflict(cf.id)}
                   className="rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-700 dark:hover:bg-amber-500 whitespace-nowrap"
                 >
-                  Xác nhận lấy mốc sớm nhất
+                  Xác nhận hướng xử lý
                 </button>
               )}
             </div>
             <div className="text-xs text-slate-600 dark:text-slate-300">
               {cf.sourceA} <span aria-hidden="true">·</span> {cf.sourceB}
             </div>
+            <p className="text-xs text-slate-700 dark:text-slate-200">
+              {cf.chosenResolution || cf.suggestedResolution}
+            </p>
           </div>
         ))}
       </section>
@@ -240,6 +245,7 @@ export function StepSubmissionGuardian({
                     }
                     className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   >
+                    <option value="">Chưa gán</option>
                     {members.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.name}

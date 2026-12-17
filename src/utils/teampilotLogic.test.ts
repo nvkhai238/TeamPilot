@@ -6,6 +6,9 @@ import {
   evaluateTaskReassignmentWarning,
   computeKanbanProgress,
   evaluateSubmissionReadiness,
+  buildSubmissionChecklistFromAnalysis,
+  getMemberSkillLevel,
+  reconcileTaskAssignments,
   validateBriefAnalysisPayload,
   validateExecutionPlanPayload,
 } from './teampilotLogic.ts';
@@ -91,10 +94,11 @@ test('validateBriefAnalysisPayload and validateExecutionPlanPayload reject inval
   assert.equal(validateBriefAnalysisPayload({ competitionName: '' }), null);
 
   const validBrief = validateBriefAnalysisPayload({
+    ...DEMO_ANALYSIS,
     competitionName: 'Test Hack',
     rubric: [{ id: 'r1', name: 'Feasibility', weight: 50, description: 'Tech' }],
     deliverables: [{ id: 'd1', title: 'App', requirement: 'Live URL' }],
-    requiredSkills: [{ id: 's1', name: 'React', requiredLevel: 4, linkedRubricIds: ['r1'], linkedRubricNames: ['Feasibility'] }],
+    requiredSkills: [{ id: 's1', name: 'React', requiredLevel: 4, linkedRubricIds: ['r1'], linkedRubricNames: ['Feasibility'], importance: 'Prototype' }],
   });
   assert.ok(validBrief);
   assert.equal(validBrief.competitionName, 'Test Hack');
@@ -104,6 +108,7 @@ test('validateBriefAnalysisPayload and validateExecutionPlanPayload reject inval
     {
       tasks: [
         {
+          ...DEMO_TASKS[0],
           id: 't1',
           title: 'Build API',
           assigneeId: 'mem-khoi',
@@ -127,4 +132,96 @@ test('validateBriefAnalysisPayload and validateExecutionPlanPayload reject inval
   assert.ok(validPlan);
   assert.equal(validPlan.length, 1);
   assert.equal(validPlan[0].status, 'todo');
+});
+
+test('brief extraction rejects malformed nested fields and retains unresolved deadline conflicts', () => {
+  for (const patch of [
+    { rubric: [null] },
+    { deliverables: [{ ...DEMO_ANALYSIS.deliverables[0], optional: 'false' }] },
+    { requiredSkills: [{ ...DEMO_ANALYSIS.requiredSkills[0], requiredLevel: 6 }] },
+    { deadlines: [DEMO_ANALYSIS.deadlines[0], DEMO_ANALYSIS.deadlines[0]] },
+    { rules: [10] },
+  ]) {
+    assert.equal(validateBriefAnalysisPayload({ ...DEMO_ANALYSIS, ...patch }), null);
+  }
+  const analysis = validateBriefAnalysisPayload({ ...DEMO_ANALYSIS, conflicts: [] });
+  assert.equal(analysis?.conflicts.length, 1);
+  assert.equal(analysis?.conflicts[0].confirmed, false);
+  assert.match(analysis?.conflicts[0].sourceA ?? '', /21:00/);
+  assert.match(analysis?.conflicts[0].sourceB ?? '', /23:59/);
+});
+
+test('plan validation rejects fabricated assignments, duplicate IDs and missing explanations', () => {
+  const task = DEMO_TASKS[0];
+  for (const tasks of [
+    [{ ...task, assigneeId: 'unknown' }],
+    [{ ...task, backupAssigneeId: task.assigneeId }],
+    [{ ...task, assignmentReason: {} }],
+    [{ ...task, effortHours: 0 }],
+    [task, task],
+  ]) {
+    assert.equal(validateExecutionPlanPayload({ tasks }, DEMO_TEAM_MEMBERS, DEMO_ANALYSIS.rubric), null);
+  }
+});
+
+test('skill matching handles Vietnamese đ, prefers exact levels and avoids partial words', () => {
+  const member = {
+    ...DEMO_TEAM_MEMBERS[0],
+    skills: [{ skillName: 'Đồ họa', level: 1 }, { skillName: 'Đồ họa 3D', level: 5 }, { skillName: 'JavaScript', level: 4 }],
+  };
+  assert.equal(getMemberSkillLevel(member, 'Do hoa'), 1);
+  assert.equal(getMemberSkillLevel(member, 'Java'), 0);
+  const requirement = { ...DEMO_ANALYSIS.requiredSkills[0], name: 'Đồ họa', requiredLevel: 1 };
+  const matrix = computeSkillGapMatrix([requirement], [member], DEMO_ANALYSIS.rubric);
+  assert.equal(matrix[0].status, 'Đủ');
+  assert.equal(matrix[0].rubricPointsAtRisk, 0);
+});
+
+test('reassignment warns for a one-level shortfall and a zero-hour member', () => {
+  const task = DEMO_TASKS[0];
+  const member = {
+    ...DEMO_TEAM_MEMBERS[0],
+    availableHoursPerDay: 0,
+    skills: [{ skillName: task.requiredSkillName, level: task.requiredSkillLevel - 1 }],
+  };
+  const warning = evaluateTaskReassignmentWarning(task, [task], [member]);
+  assert.equal(warning.isSkillMismatch, true);
+  assert.equal(warning.isOverloaded, true);
+  assert.equal(warning.assigneeCapacityHours, 0);
+});
+
+test('checklist sync keeps unchanged confirmations and reopens an edited requirement', () => {
+  const original = buildSubmissionChecklistFromAnalysis(DEMO_ANALYSIS, DEMO_TEAM_MEMBERS);
+  const existing = original.map((item) => ({ ...item, status: 'User-confirmed' as const, evidenceUrlOrNote: 'Đã kiểm tra' }));
+  const deliverables = DEMO_ANALYSIS.deliverables.slice(0, 2).map((item, index) =>
+    index === 1 ? { ...item, requirement: 'Yêu cầu mới' } : item
+  );
+  const synced = buildSubmissionChecklistFromAnalysis(
+    { ...DEMO_ANALYSIS, deliverables },
+    DEMO_TEAM_MEMBERS.slice(1),
+    existing
+  );
+  assert.equal(synced.length, 2);
+  assert.equal(synced[0].status, 'User-confirmed');
+  assert.equal(synced[0].evidenceUrlOrNote, 'Đã kiểm tra');
+  assert.equal(synced[0].ownerMemberId, '');
+  assert.equal(synced[1].status, 'Not verified');
+  assert.equal(synced[1].requirement, 'Yêu cầu mới');
+});
+
+test('removing an assignee preserves progress and leaves the assignment open', () => {
+  const members = DEMO_TEAM_MEMBERS.filter((member) => member.id !== DEMO_TASKS[0].assigneeId);
+  const [task] = reconcileTaskAssignments([DEMO_TASKS[0]], members);
+  assert.equal(task.assigneeId, '');
+  assert.equal(task.backupAssigneeId, DEMO_TASKS[0].backupAssigneeId);
+  assert.equal(task.status, 'done');
+  assert.equal(task.assignmentChangedManually, true);
+});
+
+test('weighted progress uses the actual effort of short tasks', () => {
+  const tasks = [
+    { ...DEMO_TASKS[0], effortHours: 0.25, status: 'done' as const },
+    { ...DEMO_TASKS[1], effortHours: 0.75, status: 'todo' as const },
+  ];
+  assert.equal(computeKanbanProgress(tasks).progressPercent, 25);
 });
