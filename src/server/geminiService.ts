@@ -85,9 +85,8 @@ export async function callChatJson(params: {
     const endpoint = `${provider.baseUrl}/chat/completions`;
 
     const sendRequest = (useJsonObjectFallback: boolean): Promise<Response> => {
-      const systemContent = useJsonObjectFallback
-        ? `${params.system}\n\nReturn valid JSON matching this schema:\n${JSON.stringify(params.schema)}`
-        : params.system;
+      // Some gateways (e.g. 9router) ignore response_format.json_schema, so the schema always goes in the prompt.
+      const systemContent = `${params.system}\n\nReturn only valid JSON matching this JSON Schema exactly (same field names, all required fields):\n${JSON.stringify(params.schema)}`;
 
       const responseFormat = useJsonObjectFallback
         ? { type: 'json_object' }
@@ -148,6 +147,28 @@ export async function callChatJson(params: {
   if (invalidResponse && lastHttpStatus !== 429) return '';
   if (lastHttpStatus !== null) throw new Error(`AI provider failed with HTTP ${lastHttpStatus}`);
   throw new Error('AI_NETWORK_ERROR');
+}
+
+// Models often drop row ids, track or planningDays even when the schema requires them; fill safe defaults before strict validation.
+export function fillBriefDefaults(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const out: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+  const prefixes: Record<string, string> = {
+    rubric: 'rubric', deliverables: 'deliv', deadlines: 'dl', requiredSkills: 'skill', conflicts: 'conflict',
+  };
+  for (const [key, prefix] of Object.entries(prefixes)) {
+    const rows = out[key];
+    if (!Array.isArray(rows)) continue;
+    out[key] = rows.map((row, i) =>
+      row && typeof row === 'object' && !(typeof row.id === 'string' && row.id.trim())
+        ? { ...row, id: `${prefix}-${i + 1}` }
+        : row
+    );
+  }
+  if (typeof out.track !== 'string') out.track = '';
+  const days = Number(out.planningDays);
+  out.planningDays = Number.isFinite(days) ? Math.min(30, Math.max(1, Math.round(days))) : 7;
+  return out;
 }
 
 function parseJsonSafely(text: string): unknown {
@@ -335,7 +356,7 @@ ${sanitizedBrief || '(Xem nội dung từ tệp PDF đính kèm)'}
     });
 
     const parsed = parseJsonSafely(outputText);
-    const validated = validateBriefAnalysisPayload(parsed);
+    const validated = validateBriefAnalysisPayload(fillBriefDefaults(parsed));
     if (validated) {
       return validated;
     }

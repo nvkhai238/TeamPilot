@@ -126,7 +126,12 @@ test('callChatJson prefers 9router over OpenRouter and formats PDF content block
         },
       });
       assert.deepEqual(calls[0].body.messages, [
-        { role: 'system', content: 'system prompt' },
+        {
+          role: 'system',
+          content:
+            'system prompt\n\nReturn only valid JSON matching this JSON Schema exactly (same field names, all required fields):\n' +
+            JSON.stringify({ type: 'object', properties: { ok: { type: 'boolean' } } }),
+        },
         {
           role: 'user',
           content: [
@@ -365,4 +370,19 @@ test('skill-gap output must use known cover members and valid optional fields', 
       assert.equal(calls, 2);
     });
   }
+});
+
+test('fillBriefDefaults adds missing ids, track and planningDays', async () => {
+  const { fillBriefDefaults } = await import('./geminiService.ts');
+  const out = fillBriefDefaults({
+    deliverables: [{ title: 'A' }, { id: 'keep', title: 'B' }],
+    conflicts: [{ field: 'deadline' }],
+    planningDays: 99,
+  }) as Record<string, any>;
+  assert.equal(out.deliverables[0].id, 'deliv-1');
+  assert.equal(out.deliverables[1].id, 'keep');
+  assert.equal(out.conflicts[0].id, 'conflict-1');
+  assert.equal(out.track, '');
+  assert.equal(out.planningDays, 30);
+  assert.equal((fillBriefDefaults({}) as Record<string, any>).planningDays, 7);
 });
