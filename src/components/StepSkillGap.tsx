@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { StepHeader } from './StepHeader.tsx';
 import type { CompetitionAnalysis, SkillGapEntry, SkillGapStatus, TeamMember } from '../types/teampilot.ts';
-import { summarizeSkillGapRisk } from '../utils/teampilotLogic.ts';
+import { getSkillLevelStatus, summarizeSkillGapRisk } from '../utils/teampilotLogic.ts';
 
 interface StepSkillGapProps {
   analysis: CompetitionAnalysis;
@@ -50,12 +50,6 @@ function getStatusMeta(status: SkillGapStatus) {
     cellBg: 'border-red-200 bg-red-50 dark:border-red-800/80 dark:bg-red-950/60',
     label: 'Thiếu',
   };
-}
-
-function getMatrixStatus(memberLevel: number, requiredLevel: number): SkillGapStatus {
-  if (memberLevel >= requiredLevel) return 'Đủ';
-  if (memberLevel === requiredLevel - 1 && memberLevel > 1) return 'Mỏng';
-  return 'Thiếu';
 }
 
 export function StepSkillGap({
@@ -296,7 +290,7 @@ export function StepSkillGap({
                           {members.map((m) => {
                             const holder = gap.holders.find((h) => h.memberId === m.id);
                             const lv = holder?.level ?? 0;
-                            const cell = getStatusMeta(getMatrixStatus(lv, gap.requiredLevel));
+                            const cell = getStatusMeta(getSkillLevelStatus(lv, gap.requiredLevel));
                             const CellIcon = cell.icon;
                             const isCellActive =
                               isRowSelected && selectedMemberId === m.id;

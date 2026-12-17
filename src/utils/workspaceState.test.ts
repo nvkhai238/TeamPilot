@@ -63,3 +63,24 @@ test('saved workspaces reopen at the step that supplies missing navigation prere
   state.members = [];
   assert.equal(restoreWorkspace(serializeWorkspace(state), false).activeStep, 'team');
 });
+
+test('saved workspaces with broken nested records return safely to import', () => {
+  const state = createDemoState();
+  for (const patch of [{ analysis: {} }, { members: [{ id: 'broken' }] }, { submissionChecklist: [null] }]) {
+    assert.deepEqual(restoreWorkspace(JSON.stringify({ ...state, ...patch }), false), createEmptyState());
+  }
+});
+
+test('editing a sole deadline refreshes the automatic target without overwriting the manual target', () => {
+  const state = createDemoState();
+  const brief = {
+    ...state.analysis!,
+    deadlines: [{ ...state.analysis!.deadlines[0], isConflict: false }],
+    suggestedInternalDeadline: '19/12/2026 18:00',
+  };
+  const updated = { ...brief, deadlines: [{ ...brief.deadlines[0], datetime: '19/12/2026 23:00' }] };
+  const automatic = updateWorkspaceAnalysis({ ...state, analysis: brief, internalDeadline: brief.suggestedInternalDeadline }, updated);
+  assert.equal(automatic.internalDeadline, '19/12/2026 20:00');
+  const manual = updateWorkspaceAnalysis({ ...state, analysis: brief, internalDeadline: 'Hạn riêng' }, updated);
+  assert.equal(manual.internalDeadline, 'Hạn riêng');
+});

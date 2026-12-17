@@ -12,6 +12,7 @@ import type {
   TaskReassignmentWarning,
   TeamMember,
 } from '../types/teampilot.ts';
+import { isBriefDraft, isRecord, isTaskDraft, isText, isUniqueRows } from './teampilotValidation.ts';
 
 /**
  * Normalizes skill labels for resilient matching between brief requirements and member profiles.
@@ -45,9 +46,16 @@ export function getMemberSkillLevel(member: TeamMember, skillName: string): numb
 }
 
 export function getLinkedRubric(ids: string[], names: string[], rubric: RubricCriterion[]) {
-  if (ids.length) return rubric.filter((criterion) => ids.includes(criterion.id));
+  const linked = rubric.filter((criterion) => ids.includes(criterion.id));
+  if (ids.length && ids.every((id) => linked.some((criterion) => criterion.id === id))) return linked;
   const normalizedNames = names.map(normalizeSkillName).filter(Boolean);
-  return rubric.filter((criterion) => normalizedNames.includes(normalizeSkillName(criterion.name)));
+  return rubric.filter((criterion) => linked.includes(criterion) || normalizedNames.includes(normalizeSkillName(criterion.name)));
+}
+
+export function getSkillLevelStatus(level: number, requiredLevel: number): SkillGapStatus {
+  if (level >= requiredLevel) return 'Đủ';
+  if (level === requiredLevel - 1 && level > 1) return 'Mỏng';
+  return 'Thiếu';
 }
 
 export function summarizeSkillGapRisk(gaps: SkillGapEntry[], requiredSkills: RequiredSkill[], rubric: RubricCriterion[]) {
@@ -82,12 +90,9 @@ export function computeSkillGapMatrix(
 
     const sorted = [...holders].sort((a, b) => b.level - a.level);
     const best = sorted.find((holder) => holder.level > 0) ?? { memberId: null, memberName: null, level: 0 };
-    const strongCount = holders.filter((h) => h.level >= req.requiredLevel).length;
-
-    let status: SkillGapStatus = 'Đủ';
-    if (best.level === 0 || (best.level < req.requiredLevel && (best.level <= 1 || best.level < req.requiredLevel - 1))) {
-      status = 'Thiếu';
-    } else if (best.level < req.requiredLevel || (req.requiredLevel >= 4 && strongCount === 1 && holders.filter((h) => h.level >= req.requiredLevel - 1).length <= 1)) {
+    const runnerUp = sorted[1];
+    let status = getSkillLevelStatus(best.level, req.requiredLevel);
+    if (status === 'Đủ' && req.requiredLevel >= 4 && (runnerUp?.level ?? 0) < req.requiredLevel - 1) {
       status = 'Mỏng';
     }
 
@@ -107,7 +112,6 @@ export function computeSkillGapMatrix(
       suggestedAction = 'Giữ phân công chính và sắp xếp 1 thành viên dự phòng để rà soát chéo.';
       coverNote = 'Đội đã đủ năng lực nội bộ.';
     } else if (status === 'Mỏng') {
-      const runnerUp = sorted[1];
       extraHoursNeeded = Math.max(2, (req.requiredLevel - best.level) * 3);
       explanation = `Mức cao nhất của đội là ${best.level}/5 (${best.memberName ?? 'chưa rõ'}), thấp hơn hoặc sát ngưỡng yêu cầu ${req.requiredLevel}/5 và thiếu người dự phòng.`;
       suggestedAction = runnerUp && runnerUp.level > 0
@@ -167,11 +171,19 @@ export function computeMemberWorkloads(
   members: TeamMember[],
   planningDays = 2
 ): MemberWorkloadSummary[] {
-  const safeDays = Math.max(1, planningDays);
+  const safeDays = Number.isFinite(planningDays) ? Math.max(1, planningDays) : 1;
+  const totals = new Map<string, { hours: number; count: number }>();
+  for (const { assigneeId, effortHours } of tasks) {
+    const total = totals.get(assigneeId) ?? { hours: 0, count: 0 };
+    if (Number.isFinite(effortHours) && effortHours > 0) total.hours += effortHours;
+    total.count += 1;
+    totals.set(assigneeId, total);
+  }
+
   return members.map((member) => {
-    const memberTasks = tasks.filter((t) => t.assigneeId === member.id);
-    const assignedHours = memberTasks.reduce((sum, t) => sum + (Number(t.effortHours) || 0), 0);
-    const capacityHours = Math.max(0, member.availableHoursPerDay * safeDays);
+    const { hours: assignedHours, count: taskCount } = totals.get(member.id) ?? { hours: 0, count: 0 };
+    const dailyHours = Number.isFinite(member.availableHoursPerDay) ? Math.max(0, member.availableHoursPerDay) : 0;
+    const capacityHours = dailyHours * safeDays;
     const utilizationPercent = capacityHours > 0
       ? Math.round((assignedHours / capacityHours) * 100)
       : assignedHours > 0 ? 100 : 0;
@@ -181,8 +193,8 @@ export function computeMemberWorkloads(
       assignedHours: Number(assignedHours.toFixed(1)),
       capacityHours: Number(capacityHours.toFixed(1)),
       utilizationPercent,
-      isOverloaded: assignedHours > capacityHours,
-      taskCount: memberTasks.length,
+      isOverloaded: assignedHours - capacityHours > capacityHours * Number.EPSILON * Math.max(1, taskCount),
+      taskCount,
     };
   });
 }
@@ -240,18 +252,6 @@ export function computeKanbanProgress(tasks: ExecutionTask[]): {
   progressPercent: number;
 } {
   const totalTasks = tasks.length;
-  if (totalTasks === 0) {
-    return {
-      totalTasks: 0,
-      todoCount: 0,
-      doingCount: 0,
-      doneCount: 0,
-      totalEffort: 0,
-      doneEffort: 0,
-      progressPercent: 0,
-    };
-  }
-
   let todoCount = 0;
   let doingCount = 0;
   let doneCount = 0;
@@ -375,107 +375,78 @@ export function buildSubmissionChecklistFromAnalysis(
   });
 }
 
+const vietnamDeadlineFormat = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  day: '2-digit', month: '2-digit', year: 'numeric',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+function parseDeadline(value: string): number {
+  const text = value.trim()
+    .replace(/^(.*?)\s+ngày\s+(\d.*)$/i, '$2 lúc $1')
+    .replace(/^ngày\s+/i, '')
+    .replace(/\s+tháng\s+|\s+năm\s+/gi, '/')
+    .replace(/(\d)\s*(?:h|giờ)$/i, '$1h00');
+  const local = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(?:lúc\s+)?(\d{1,2})(?::|\s*h\s*|\s+giờ\s+)(\d{2})$/i.exec(text);
+  const iso = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(\.\d{1,3})?)?(Z|[+-]\d{2}:?\d{2})?$/i.exec(text);
+  const parts = local ? [local[3], local[2], local[1], local[4], local[5]] : iso?.slice(1, 6);
+  if (!parts) return NaN;
+
+  const [year, month, day, hour, minute] = parts.map(Number);
+  const second = Number(iso?.[6] ?? 0);
+  const wallTime = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  if (wallTime.getUTCFullYear() !== year || wallTime.getUTCMonth() !== month - 1 ||
+    wallTime.getUTCDate() !== day || wallTime.getUTCHours() !== hour ||
+    wallTime.getUTCMinutes() !== minute || wallTime.getUTCSeconds() !== second) return NaN;
+
+  // Contemporary Vietnamese competition times without a zone use UTC+07:00.
+  const dateTime = wallTime.toISOString().slice(0, 19);
+  return Date.parse(`${dateTime}${iso?.[7] ?? ''}${iso?.[8] ?? '+07:00'}`);
+}
+
 export function suggestInternalDeadline(analysis: Pick<CompetitionAnalysis, 'deadlines' | 'suggestedInternalDeadline'>): string {
-  const flagged = analysis.deadlines.filter((deadline) => deadline.isConflict);
-  const relativeSuggestion = 'Trước mốc hạn nộp sớm nhất ít nhất 3 giờ';
-  if (!flagged.length) return analysis.suggestedInternalDeadline.trim() || relativeSuggestion;
+  const flagged = analysis.deadlines.filter(({ isConflict }) => isConflict);
+  const suggestion = analysis.suggestedInternalDeadline.trim();
+  const relative = 'Trước mốc hạn nộp sớm nhất ít nhất 3 giờ';
+  const candidates = flagged.length ? flagged : analysis.deadlines.length === 1 ? analysis.deadlines : [];
+  if (!candidates.length) return suggestion || relative;
 
-  const times = flagged.map(({ datetime }) => {
-    const value = datetime.trim();
-    const local = /^(\d{1,2})\/(\d{1,2})\/(\d{4}) +(\d{2}):(\d{2})$/.exec(value);
-    const iso = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})$/.exec(value);
-    const parts = local ? [local[3], local[2], local[1], local[4], local[5]] : iso?.slice(1);
-    if (!parts) return NaN;
-    const [year, month, day, hour, minute] = parts.map(Number);
-    // Treat the brief's local clock as a wall time, independent of the device timezone.
-    const time = new Date(Date.UTC(year, month - 1, day, hour, minute));
-    return time.getUTCFullYear() === year && time.getUTCMonth() === month - 1 && time.getUTCDate() === day &&
-      time.getUTCHours() === hour && time.getUTCMinutes() === minute ? time.getTime() : NaN;
-  });
-  if (times.some(Number.isNaN)) return relativeSuggestion;
-  const [date, time] = new Date(Math.min(...times) - 3 * 60 * 60 * 1000).toISOString().split('T');
-  return `${date.split('-').reverse().join('/')} ${time.slice(0, 5)}`;
+  const times = candidates.map(({ datetime }) => parseDeadline(datetime));
+  if (times.some(Number.isNaN)) return relative;
+  const safeTime = Math.min(...times) - 3 * 60 * 60 * 1000;
+  if (!flagged.length && parseDeadline(suggestion) <= safeTime) return suggestion;
+  return vietnamDeadlineFormat.format(safeTime).replace(', ', ' ');
 }
 
-type JsonRecord = Record<string, unknown>;
-
-function isRecord(value: unknown): value is JsonRecord {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function isText(value: unknown): value is string {
-  return typeof value === 'string' && Boolean(value.trim());
-}
-
-function hasStrings(row: JsonRecord, keys: string[]): boolean {
-  return keys.every((key) => typeof row[key] === 'string');
-}
-
-function isStringList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(isText);
-}
-
-function hasAlignedSourceQuotes(findings: string[], quotes: unknown): boolean {
-  return quotes === undefined || (Array.isArray(quotes) && quotes.length === findings.length &&
-    quotes.every((quote) => typeof quote === 'string'));
-}
-
-function isNumberInRange(value: unknown, min: number, max: number): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
-}
-
-function isSkillLevel(value: unknown): boolean {
-  return isNumberInRange(value, 1, 5) && Number.isInteger(value);
-}
-
-function checkRows(value: unknown, check: (row: JsonRecord) => boolean): boolean {
-  const ids = new Set<string>();
-  return Array.isArray(value) && value.every((row) => {
-    if (!isRecord(row) || !isText(row.id) || ids.has(row.id) || !check(row)) return false;
-    ids.add(row.id);
-    return true;
-  });
-}
-
-function hasOptionalType(row: JsonRecord, key: string, type: 'string' | 'boolean') {
-  return row[key] === undefined || typeof row[key] === type;
+export function isDeadlineConflict({ field }: BriefConflict): boolean {
+  return /\b(?:deadline|han chot|han nop|thoi han|gio nop|moc nop|moc thoi gian)\b/.test(normalizeSkillName(field));
 }
 
 export function validateBriefAnalysisPayload(raw: unknown): CompetitionAnalysis | null {
-  if (!isRecord(raw) || !isText(raw.competitionName) || !hasStrings(raw, ['track', 'suggestedInternalDeadline']) ||
-    !isStringList(raw.objectives) || !isStringList(raw.rules) ||
-    !hasAlignedSourceQuotes(raw.objectives, raw.objectiveSourceQuotes) ||
-    !hasAlignedSourceQuotes(raw.rules, raw.ruleSourceQuotes) ||
-    !isNumberInRange(raw.planningDays, 1, 30) || !Number.isInteger(raw.planningDays)) return null;
+  if (!isBriefDraft(raw) || !isText(raw.competitionName) || !Number.isInteger(raw.planningDays) ||
+    !raw.objectives.every(isText) || !raw.rules.every(isText) ||
+    !raw.rubric.every(({ name }) => isText(name)) ||
+    !raw.deliverables.every(({ title }) => isText(title)) ||
+    !raw.deadlines.every(({ label, datetime }) => isText(label) && isText(datetime)) ||
+    !raw.requiredSkills.every(({ name, linkedRubricNames }) => isText(name) && linkedRubricNames.every(isText))) {
+    return null;
+  }
 
-  if (!checkRows(raw.rubric, (row) =>
-    isText(row.name) && hasStrings(row, ['description']) && isNumberInRange(row.weight, 0, 100) &&
-    hasOptionalType(row, 'sourceQuote', 'string')
-  ) || !checkRows(raw.deliverables, (row) =>
-    isText(row.title) && hasStrings(row, ['requirement']) &&
-    hasOptionalType(row, 'optional', 'boolean') && hasOptionalType(row, 'sourceQuote', 'string')
-  ) || !checkRows(raw.deadlines, (row) =>
-    isText(row.label) && isText(row.datetime) && hasStrings(row, ['source']) &&
-    hasOptionalType(row, 'isConflict', 'boolean') && hasOptionalType(row, 'sourceQuote', 'string')
-  ) || !checkRows(raw.requiredSkills, (row) =>
-    isText(row.name) && isSkillLevel(row.requiredLevel) && hasStrings(row, ['importance']) &&
-    isStringList(row.linkedRubricIds) && isStringList(row.linkedRubricNames) &&
-    hasOptionalType(row, 'sourceQuote', 'string')
-  ) || !checkRows(raw.conflicts, (row) =>
-    isText(row.field) && hasStrings(row, ['description', 'sourceA', 'sourceB', 'suggestedResolution'])
-  )) return null;
-
-  const brief = raw as unknown as CompetitionAnalysis;
-  const conflicts = brief.conflicts.map(({ chosenResolution: _chosenResolution, ...conflict }) => ({
-    ...conflict,
-    confirmed: false,
+  const conflicts: BriefConflict[] = raw.conflicts.map(({ id, field, description, sourceA, sourceB, suggestedResolution }) => ({
+    id, field, description, sourceA, sourceB, suggestedResolution, confirmed: false,
   }));
-  const flagged = brief.deadlines.filter((deadline) => deadline.isConflict);
+  const flagged = raw.deadlines.filter((deadline) => deadline.isConflict);
   const first = flagged[0];
-  const second = flagged.find((deadline) => deadline.datetime !== first?.datetime);
-  if (!conflicts.length && first && second) {
+  const firstTime = first ? parseDeadline(first.datetime) : NaN;
+  const second = flagged.find((deadline) => deadline.datetime !== first?.datetime &&
+    parseDeadline(deadline.datetime) !== firstTime);
+  const hasDeadlineConflict = conflicts.some(isDeadlineConflict);
+  if (!hasDeadlineConflict && first && second) {
+    const ids = new Set(conflicts.map(({ id }) => id));
+    let id = 'conflict-deadline';
+    for (let suffix = 2; ids.has(id); suffix++) id = `conflict-deadline-${suffix}`;
     conflicts.push({
-      id: 'conflict-deadline',
+      id,
       field: 'Hạn chót nộp bài',
       description: 'Tài liệu có các mốc hạn nộp khác nhau. Đội cần xác nhận mốc áp dụng.',
       sourceA: `${first.source}: ${first.datetime}`,
@@ -485,11 +456,15 @@ export function validateBriefAnalysisPayload(raw: unknown): CompetitionAnalysis 
     });
   }
 
+  const equivalentDeadlines = !hasDeadlineConflict && flagged.length > 1 && !second && Number.isFinite(firstTime);
   return {
-    ...brief,
-    competitionName: brief.competitionName.trim(),
+    ...raw,
+    competitionName: raw.competitionName.trim(),
+    deadlines: equivalentDeadlines
+      ? raw.deadlines.map((deadline) => deadline.isConflict ? { ...deadline, isConflict: false } : deadline)
+      : raw.deadlines,
     conflicts,
-    suggestedInternalDeadline: suggestInternalDeadline(brief),
+    suggestedInternalDeadline: suggestInternalDeadline(raw),
     dataSourceLabel: 'ai',
     analyzedAt: new Date().toISOString(),
   };
@@ -500,31 +475,29 @@ export function validateExecutionPlanPayload(
   members: TeamMember[],
   rubric: RubricCriterion[]
 ): ExecutionTask[] | null {
-  if (!isRecord(raw) || !Array.isArray(raw.tasks) || !raw.tasks.length) return null;
+  if (!isRecord(raw) || !isUniqueRows(raw.tasks, isTaskDraft) || !raw.tasks.length) return null;
 
-  const memberIds = new Set(members.map((member) => member.id));
-  if (!checkRows(raw.tasks, (task) =>
-    isText(task.title) && hasStrings(task, ['description']) && isText(task.milestone) &&
-    typeof task.assigneeId === 'string' && memberIds.has(task.assigneeId) &&
-    typeof task.backupAssigneeId === 'string' &&
+  const memberIds = new Set(members.map(({ id }) => id));
+  const tasks = raw.tasks;
+  if (!tasks.every(({ assigneeId, backupAssigneeId }) => memberIds.has(assigneeId) &&
     (members.length === 1
-      ? task.backupAssigneeId === '' || task.backupAssigneeId === task.assigneeId
-      : memberIds.has(task.backupAssigneeId) && task.backupAssigneeId !== task.assigneeId) &&
-    typeof task.effortHours === 'number' && Number.isFinite(task.effortHours) && task.effortHours > 0 &&
-    (task.dependencies === undefined || isStringList(task.dependencies)) &&
-    isStringList(task.acceptanceCriteria) && task.acceptanceCriteria.length > 0 &&
-    typeof task.linkedRubricName === 'string' && hasOptionalType(task, 'linkedRubricId', 'string') &&
-    (task.linkedRubricWeight === undefined || isNumberInRange(task.linkedRubricWeight, 0, 100)) &&
-    isText(task.requiredSkillName) && isSkillLevel(task.requiredSkillLevel) &&
-    isRecord(task.assignmentReason) &&
-    ['skillMatch', 'availableHoursNote', 'workloadNote', 'summary'].every(
-      (key) => isText((task.assignmentReason as JsonRecord)[key])
-    )
-  )) return null;
+      ? backupAssigneeId === '' || backupAssigneeId === assigneeId
+      : memberIds.has(backupAssigneeId) && backupAssigneeId !== assigneeId))) return null;
 
-  return (raw.tasks as ExecutionTask[]).map((task) => {
-    const criterion = rubric.find((item) => item.id === task.linkedRubricId) ??
-      rubric.find((item) => normalizeSkillName(item.name) === normalizeSkillName(task.linkedRubricName));
+  // Resolve prerequisites in any payload order. If no task can be resolved, a
+  // prerequisite is missing or the remaining tasks depend on one another.
+  const resolved = new Set<string>();
+  while (resolved.size < tasks.length) {
+    const previousSize = resolved.size;
+    for (const { id, dependencies = [] } of tasks) {
+      if (dependencies.every((dependency) => resolved.has(dependency))) resolved.add(id);
+    }
+    if (previousSize === resolved.size) return null;
+  }
+
+  return tasks.map((task) => {
+    const ids = task.linkedRubricId ? [task.linkedRubricId] : [];
+    const [criterion] = getLinkedRubric(ids, [task.linkedRubricName], rubric);
     return {
       ...task,
       title: task.title.trim(),

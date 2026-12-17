@@ -85,9 +85,9 @@ export function StepKanban({
             className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           >
             <option value="all">Tất cả thành viên ({tasks.length} việc)</option>
-            {members.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name} ({tasks.filter((t) => t.assigneeId === m.id).length} việc)
+            {workloads.map(({ memberId, memberName, taskCount }) => (
+              <option key={memberId} value={memberId}>
+                {memberName} ({taskCount} việc)
               </option>
             ))}
           </select>

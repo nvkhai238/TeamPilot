@@ -20,6 +20,7 @@ COPY --from=build /app/src/server/geminiService.ts ./src/server/
 COPY --from=build /app/src/types/teampilot.ts ./src/types/
 COPY --from=build /app/src/utils/briefUpload.ts ./src/utils/
 COPY --from=build /app/src/utils/teampilotLogic.ts ./src/utils/
+COPY --from=build /app/src/utils/teampilotValidation.ts ./src/utils/
 
 USER node
 CMD ["node", "--experimental-strip-types", "server.ts"]

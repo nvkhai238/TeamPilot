@@ -11,9 +11,13 @@ import {
   buildSubmissionChecklistFromAnalysis,
   computeSkillGapMatrix,
   getLinkedRubric,
+  isDeadlineConflict,
   reconcileTaskAssignments,
   suggestInternalDeadline,
 } from './teampilotLogic.ts';
+import { isCompetitionAnalysis, isExecutionTask, isList, isRecord, isSkillGapEntry, isSubmissionItem, isTeamMember, isUniqueRows } from './teampilotValidation.ts';
+
+const WORKSPACE_STEPS: AppStep[] = ['import', 'analysis', 'team', 'skillgap', 'plan', 'kanban', 'submission', 'organizer'];
 
 export function createEmptyState(): TeamPilotWorkspaceState {
   return {
@@ -56,27 +60,38 @@ export function updateWorkspaceAnalysis(state: TeamPilotWorkspaceState, updated:
   if (!previous) return state;
   const rubricChanged = updated.rubric !== previous.rubric;
   const gapsChanged = rubricChanged || updated.requiredSkills !== previous.requiredSkills;
-  const deadlinesChanged = updated.deadlines !== previous.deadlines;
+  const deadlinesChanged = updated.deadlines.length !== previous.deadlines.length ||
+    updated.deadlines.some((item, index) => {
+      const prior = previous.deadlines[index];
+      return item.id !== prior.id || item.datetime !== prior.datetime || item.isConflict !== prior.isConflict;
+    });
   const conflictChanged = deadlinesChanged && previous.deadlines.some((item) => {
     if (!item.isConflict) return false;
     const current = updated.deadlines.find(({ id }) => id === item.id);
-    return !current || current.datetime !== item.datetime;
+    return !current?.isConflict || current.datetime !== item.datetime;
   });
   const lostFlaggedDeadlines = conflictChanged && !updated.deadlines.some(({ isConflict }) => isConflict);
   const followSuggestion = deadlinesChanged && (state.internalDeadline === previous.suggestedInternalDeadline ||
     state.internalDeadline === suggestInternalDeadline(previous));
   const analysis = {
     ...updated,
-    suggestedInternalDeadline: lostFlaggedDeadlines ? '' : updated.suggestedInternalDeadline,
     conflicts: conflictChanged
-      ? updated.conflicts.map((conflict) => ({ ...conflict, confirmed: false, chosenResolution: undefined }))
+      ? updated.conflicts.map((conflict) => isDeadlineConflict(conflict)
+        ? { ...conflict, confirmed: false, chosenResolution: undefined }
+        : conflict)
       : updated.conflicts,
   };
+  if (deadlinesChanged) {
+    analysis.suggestedInternalDeadline = suggestInternalDeadline({
+      ...analysis,
+      suggestedInternalDeadline: lostFlaggedDeadlines || analysis.deadlines.length <= 1 ? '' : analysis.suggestedInternalDeadline,
+    });
+  }
 
   return {
     ...state,
     analysis,
-    internalDeadline: followSuggestion ? suggestInternalDeadline(analysis) : state.internalDeadline,
+    internalDeadline: followSuggestion ? analysis.suggestedInternalDeadline : state.internalDeadline,
     skillGaps: gapsChanged
       ? computeSkillGapMatrix(analysis.requiredSkills, state.members, analysis.rubric)
       : state.skillGaps,
@@ -102,11 +117,10 @@ export function updateWorkspaceAnalysis(state: TeamPilotWorkspaceState, updated:
 export function restoreWorkspace(raw: string | null, autostart: boolean): TeamPilotWorkspaceState {
   if (!raw) return autostart ? createDemoState() : createEmptyState();
   try {
-    const saved = { ...createEmptyState(), ...JSON.parse(raw) } as TeamPilotWorkspaceState;
-    if (!['import', 'analysis', 'team', 'skillgap', 'plan', 'kanban', 'submission', 'organizer'].includes(saved.activeStep) ||
-      (!saved.analysis && saved.activeStep !== 'import' && saved.activeStep !== 'organizer') ||
-      !Array.isArray(saved.members) || !Array.isArray(saved.tasks) ||
-      !Array.isArray(saved.skillGaps) || !Array.isArray(saved.submissionChecklist)) {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return createEmptyState();
+    const saved = { ...createEmptyState(), ...parsed };
+    if (!isSavedWorkspace(saved) || (!saved.analysis && saved.activeStep !== 'import' && saved.activeStep !== 'organizer')) {
       return createEmptyState();
     }
     let activeStep = saved.activeStep;
@@ -121,6 +135,18 @@ export function restoreWorkspace(raw: string | null, autostart: boolean): TeamPi
   } catch {
     return createEmptyState();
   }
+}
+
+function isSavedWorkspace(value: unknown): value is TeamPilotWorkspaceState {
+  return isRecord(value) && WORKSPACE_STEPS.some((step) => step === value.activeStep) &&
+    typeof value.isDemoMode === 'boolean' && typeof value.rawBriefText === 'string' &&
+    (value.uploadedFileName === null || typeof value.uploadedFileName === 'string') &&
+    (value.analysis === null || isCompetitionAnalysis(value.analysis)) &&
+    isUniqueRows(value.members, isTeamMember) && isUniqueRows(value.tasks, isExecutionTask) &&
+    isList(value.skillGaps, isSkillGapEntry) && isUniqueRows(value.submissionChecklist, isSubmissionItem) &&
+    (value.skillGapSource === null || value.skillGapSource === 'ai' || value.skillGapSource === 'demo' || value.skillGapSource === 'computed') &&
+    (value.planSource === null || value.planSource === 'ai' || value.planSource === 'demo') &&
+    typeof value.internalDeadline === 'string' && (value.lastSavedAt === null || typeof value.lastSavedAt === 'string');
 }
 
 export function serializeWorkspace(state: TeamPilotWorkspaceState): string {

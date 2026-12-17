@@ -68,15 +68,11 @@ export function SidebarNav({
     };
   }, [mobileOpen]);
 
-  const isStepEnabled = (step: AppStep): boolean => {
-    if (step === 'import' || step === 'organizer') return true;
-    if (step === 'analysis') return hasAnalysis;
-    if (step === 'team') return hasAnalysis;
-    if (step === 'skillgap') return hasAnalysis && hasMembers;
-    if (step === 'plan') return hasAnalysis && hasMembers;
+  const isStepEnabled = (step: (typeof STEP_ITEMS)[number]['id']): boolean => {
+    if (step === 'import') return true;
+    if (step === 'skillgap' || step === 'plan') return hasAnalysis && hasMembers;
     if (step === 'kanban') return hasTasks;
-    if (step === 'submission') return hasAnalysis;
-    return false;
+    return hasAnalysis;
   };
 
   const navContent = (

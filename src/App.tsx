@@ -11,6 +11,7 @@ import { StepSubmissionGuardian } from './components/StepSubmissionGuardian.tsx'
 import { StepTeamProfile } from './components/StepTeamProfile.tsx';
 import { createDemoState, createEmptyState, restoreWorkspace, serializeWorkspace, updateWorkspaceAnalysis } from './utils/workspaceState.ts';
 import { buildWorkspaceMarkdown } from './utils/workspaceMarkdown.ts';
+import { isCompetitionAnalysis, isExecutionTask, isList, isRecord, isSkillGapEntry, isUniqueRows } from './utils/teampilotValidation.ts';
 import type {
   AppStep,
   CompetitionAnalysis,
@@ -37,6 +38,12 @@ interface AiResults {
   skillGaps: SkillGapEntry[];
   tasks: ExecutionTask[];
 }
+
+const aiResultChecks: { [Key in keyof AiResults]: (value: unknown) => value is AiResults[Key] } = {
+  analysis: isCompetitionAnalysis,
+  skillGaps: (value): value is SkillGapEntry[] => isList(value, isSkillGapEntry),
+  tasks: (value): value is ExecutionTask[] => isUniqueRows(value, isExecutionTask),
+};
 
 function loadInitialTheme(): ThemeMode {
   try {
@@ -159,9 +166,9 @@ export default function App() {
       });
       const payload: unknown = await response.json().catch(() => null);
       if (controller.signal.aborted) return;
-      const result = (payload as Partial<AiResults> | null)?.[key];
-      if (!response.ok || !result) {
-        const error = (payload as { error?: unknown } | null)?.error;
+      const result = isRecord(payload) ? payload[key] : undefined;
+      if (!response.ok || !aiResultChecks[key](result)) {
+        const error = isRecord(payload) ? payload.error : undefined;
         showError(typeof error === 'string' ? error : 'Máy chủ không trả về kết quả AI hợp lệ. Vui lòng thử lại.');
         return;
       }

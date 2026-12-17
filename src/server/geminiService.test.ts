@@ -262,7 +262,7 @@ test('brief route forwards pasted text and PDF, and retries malformed model cont
     messages.push(JSON.parse(String(init?.body)).messages[1].content);
     return messages.length === 1
       ? modelReply('invalid json')
-      : modelReply(JSON.stringify(DEMO_ANALYSIS));
+      : modelReply('\u0060\u0060\u0060json\n' + JSON.stringify(DEMO_ANALYSIS) + '\n\u0060\u0060\u0060');
   }, async () => {
     const pasted = await postBrief({ briefText: 'Đề bài kiểm thử' });
     assert.equal(pasted.status, 200);
@@ -293,6 +293,7 @@ test('brief route rejects empty, invalid and oversized input before calling AI',
       [{ briefText: '  ' }, 400, 'EMPTY_INPUT'],
       [{ pdfBase64: 'data:application/pdf;base64,' }, 400, 'INVALID_PDF'],
       [{ pdfBase64: '!' + TEST_PDF }, 400, 'INVALID_PDF'],
+      [{ pdfBase64: TEST_PDF + '===' }, 400, 'INVALID_PDF'],
       [{ pdfBase64: Buffer.from('plain text').toString('base64') }, 400, 'INVALID_PDF'],
       [{ pdfBase64: Buffer.alloc(MAX_PDF_BYTES + 1).toString('base64') }, 413, 'FILE_TOO_LARGE'],
     ] as const) {
@@ -348,4 +349,20 @@ test('skill gap and plan retry inconsistent model output and retain valid explan
     assert.deepEqual(tasks[0].assignmentReason, DEMO_TASKS[0].assignmentReason);
     assert.equal(calls, 4);
   });
+});
+
+test('skill-gap output must use known cover members and valid optional fields', async () => {
+  const gaps = DEMO_SKILL_GAPS.map(({ skillId, status, explanation, suggestedAction }) => ({
+    skillId, status, explanation, suggestedAction,
+  }));
+  for (const invalid of [{ coverMemberId: 'unknown' }, { coverNote: 42 }, { extraHoursNeeded: -1 }]) {
+    let calls = 0;
+    await withStubbedEnvAndFetch({ NINEROUTER_API_KEY: 'stub' }, async () => {
+      calls++;
+      return modelReply(JSON.stringify({ gaps: [{ ...gaps[0], ...invalid }, ...gaps.slice(1)] }));
+    }, async () => {
+      await assert.rejects(analyzeSkillGapWithGemini(DEMO_ANALYSIS, DEMO_TEAM_MEMBERS), /INVALID_AI_SCHEMA/);
+      assert.equal(calls, 2);
+    });
+  }
 });

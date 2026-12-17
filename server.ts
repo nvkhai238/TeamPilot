@@ -10,7 +10,7 @@ import {
   mapGeminiError,
 } from './src/server/geminiService.ts';
 import { hasPdfMarkers, MAX_PDF_BYTES, MAX_TEXT_CHARS } from './src/utils/briefUpload.ts';
-import type { CompetitionAnalysis, SkillGapEntry, TeamMember } from './src/types/teampilot.ts';
+import { isCompetitionAnalysis, isList, isRecord, isSkillGapEntry, isTeamMember, isUniqueRows } from './src/utils/teampilotValidation.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -32,11 +32,8 @@ const CONTENT_SECURITY_POLICY = [
 
 export const analyzeBrief: express.RequestHandler = async (req, res) => {
   try {
-    const body = (req.body ?? {}) as {
-      briefText?: unknown;
-      pdfBase64?: unknown;
-      fileName?: unknown;
-    };
+    const payload: unknown = req.body;
+    const body = isRecord(payload) ? payload : {};
 
     const briefText = typeof body.briefText === 'string' ? body.briefText.trim() : '';
     const pdfBase64 = typeof body.pdfBase64 === 'string' ? body.pdfBase64.trim() : '';
@@ -78,8 +75,9 @@ export const analyzeBrief: express.RequestHandler = async (req, res) => {
         return;
       }
       // Check the encoding and the PDF header and end marker.
+      const canonicalBase64 = buffer.toString('base64');
       if (
-        buffer.toString('base64').replace(/=+$/, '') !== cleanBase64.replace(/=+$/, '') ||
+        (cleanBase64 !== canonicalBase64 && cleanBase64 !== canonicalBase64.replace(/=+$/, '')) ||
         !hasPdfMarkers(buffer.subarray(0, 8), buffer.subarray(-1024))
       ) {
         res.status(400).json({
@@ -159,12 +157,10 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
 
   app.post('/api/ai/skill-gap', async (req, res) => {
     try {
-      const body = (req.body ?? {}) as {
-        analysis?: CompetitionAnalysis;
-        members?: TeamMember[];
-      };
+      const body: unknown = req.body;
 
-      if (!body.analysis || !Array.isArray(body.members) || body.members.length === 0) {
+      if (!isRecord(body) || !isCompetitionAnalysis(body.analysis) ||
+        !isUniqueRows(body.members, isTeamMember) || !body.members.length) {
         res.status(400).json({
           error: 'Cần có dữ liệu phân tích đề và ít nhất 1 thành viên để đánh giá Skill Gap.',
           code: 'INVALID_PAYLOAD',
@@ -182,17 +178,12 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
 
   app.post('/api/ai/execution-plan', async (req, res) => {
     try {
-      const body = (req.body ?? {}) as {
-        analysis?: CompetitionAnalysis;
-        members?: TeamMember[];
-        skillGaps?: SkillGapEntry[];
-      };
+      const body: unknown = req.body;
 
       if (
-        !body.analysis ||
-        !Array.isArray(body.members) ||
-        body.members.length === 0 ||
-        !Array.isArray(body.skillGaps)
+        !isRecord(body) || !isCompetitionAnalysis(body.analysis) ||
+        !isUniqueRows(body.members, isTeamMember) || !body.members.length ||
+        !isList(body.skillGaps, isSkillGapEntry)
       ) {
         res.status(400).json({
           error: 'Cần đủ phân tích đề, hồ sơ đội và bảng Skill Gap trước khi tạo kế hoạch.',

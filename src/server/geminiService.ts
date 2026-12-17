@@ -9,6 +9,7 @@ import {
   validateBriefAnalysisPayload,
   validateExecutionPlanPayload,
 } from '../utils/teampilotLogic.ts';
+import { isList, isNumberInRange, isRecord, isText } from '../utils/teampilotValidation.ts';
 
 interface ChatProvider {
   name: string;
@@ -131,15 +132,10 @@ export async function callChatJson(params: {
         continue;
       }
 
-      const data = (await response.json().catch(() => null)) as {
-        choices?: Array<{
-          message?: {
-            content?: unknown;
-          };
-        }>;
-      };
-      const content = data?.choices?.[0]?.message?.content;
-      if (typeof content === 'string' && content.trim()) {
+      const data: unknown = await response.json().catch(() => null);
+      const choice: unknown = isRecord(data) && Array.isArray(data.choices) ? data.choices[0] : undefined;
+      const content = isRecord(choice) && isRecord(choice.message) ? choice.message.content : undefined;
+      if (isText(content)) {
         return content;
       }
 
@@ -154,22 +150,13 @@ export async function callChatJson(params: {
   throw new Error('AI_NETWORK_ERROR');
 }
 
-function parseJsonSafely(text: string | undefined): unknown {
-  if (!text) return null;
-  const trimmed = text.trim();
+function parseJsonSafely(text: string): unknown {
+  // Strip Markdown fences if the model wrapped the JSON.
+  const json = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
   try {
-    return JSON.parse(trimmed);
+    return JSON.parse(json);
   } catch {
-    // Strip markdown code fences if the model wrapped JSON unexpectedly
-    const cleaned = trimmed
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/i, '')
-      .trim();
-    try {
-      return JSON.parse(cleaned);
-    } catch {
-      return null;
-    }
+    return null;
   }
 }
 
@@ -410,7 +397,7 @@ export async function analyzeSkillGapWithGemini(
 
   const systemInstruction = `Bạn là chuyên gia phân tích năng lực đội thi cho Hustly TeamPilot.
 Hãy so sánh từng kỹ năng yêu cầu của cuộc thi với bảng kỹ năng của từng thành viên (level 1-5).
-Trả về đúng một mục cho mỗi skillId và giữ nguyên trạng thái đã tính trong dữ liệu.
+Trả về đúng một mục cho mỗi skillId và giữ nguyên trạng thái đã tính trong dữ liệu. Nếu đề xuất người hỗ trợ, dùng ID thật trong members; nếu không có đề xuất, bỏ qua coverMemberId.
 Giải thích rõ tiêu chí rubric nào (và bao nhiêu điểm) bị ảnh hưởng, gợi ý ai trong đội có thể tạm đỡ và tốn thêm bao nhiêu giờ, hoặc gợi ý quay lại Hustly Team Matching nếu thiếu hụt nghiêm trọng. Không bịa đặt đường dẫn khóa học ngoài.`;
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -420,20 +407,20 @@ Giải thích rõ tiêu chí rubric nào (và bao nhiêu điểm) bị ảnh hư
       schema: SKILL_GAP_SCHEMA,
     });
 
-    const parsed = parseJsonSafely(outputText) as { gaps?: Array<Record<string, unknown>> } | null;
-    const output = parsed?.gaps;
-    if (!Array.isArray(output) || output.length !== baseline.length) continue;
+    const parsed = parseJsonSafely(outputText);
+    if (!isRecord(parsed) || !isList(parsed.gaps, isRecord) || parsed.gaps.length !== baseline.length) continue;
+    const byId = new Map(parsed.gaps.map((gap) => [gap.skillId, gap]));
+    if (byId.size !== baseline.length) continue;
 
     const gaps = baseline.map((entry) => {
-      const matches = output.filter((gap) => gap?.skillId === entry.skillId);
-      const gap = matches[0];
-      if (
-        matches.length !== 1 || gap.status !== entry.status ||
-        typeof gap.explanation !== 'string' || !gap.explanation.trim() ||
-        typeof gap.suggestedAction !== 'string' || !gap.suggestedAction.trim()
-      ) return null;
+      const gap = byId.get(entry.skillId);
+      if (!gap || gap.status !== entry.status || !isText(gap.explanation) || !isText(gap.suggestedAction)) return null;
+      const { coverMemberId, extraHoursNeeded, coverNote } = gap;
+      if (extraHoursNeeded !== undefined && !isNumberInRange(extraHoursNeeded, 0, Infinity)) return null;
+      if (coverNote !== undefined && typeof coverNote !== 'string') return null;
 
-      const member = members.find((item) => item.id === gap.coverMemberId);
+      const member = members.find((item) => item.id === coverMemberId);
+      if (coverMemberId !== undefined && coverMemberId !== '' && !member) return null;
       return {
         ...entry,
         explanation: gap.explanation,
@@ -441,11 +428,8 @@ Giải thích rõ tiêu chí rubric nào (và bao nhiêu điểm) bị ảnh hư
         coverSuggestion: {
           memberId: member?.id ?? entry.coverSuggestion.memberId,
           memberName: member?.name ?? entry.coverSuggestion.memberName,
-          extraHoursNeeded: typeof gap.extraHoursNeeded === 'number' &&
-            Number.isFinite(gap.extraHoursNeeded) && gap.extraHoursNeeded >= 0
-            ? gap.extraHoursNeeded : entry.coverSuggestion.extraHoursNeeded,
-          note: typeof gap.coverNote === 'string' && gap.coverNote.trim()
-            ? gap.coverNote : entry.coverSuggestion.note,
+          extraHoursNeeded: extraHoursNeeded ?? entry.coverSuggestion.extraHoursNeeded,
+          note: isText(coverNote) ? coverNote : entry.coverSuggestion.note,
         },
       };
     });
@@ -544,6 +528,7 @@ export async function generateExecutionPlanWithGemini(
 Hãy tạo 6 đến 8 task ưu tiên theo trọng số rubric và danh sách deliverables.
 Quy tắc bắt buộc:
 - assigneeId và backupAssigneeId PHẢI dùng đúng ID thành viên trong danh sách members và khác nhau. Nếu chỉ có 1 thành viên, đặt backupAssigneeId là chuỗi rỗng.
+- dependencies chỉ chứa ID của các công việc khác trong chính kế hoạch này và không được tạo vòng lặp. Dùng mảng rỗng nếu không có công việc tiên quyết.
 - Nếu không có rubric, để trống linkedRubricId và linkedRubricName, đặt linkedRubricWeight là 0.
 - Mốc công việc phải tính đến hạn nộp và hạn nội bộ trong dữ liệu. Khi còn mâu thuẫn về hạn nộp, tạm dùng mốc sớm hơn.
 - Mỗi task PHẢI có assignmentReason ("Vì sao chọn người này"): giải thích rõ mức độ khớp kỹ năng, giờ rảnh mỗi ngày và tổng tải công việc.

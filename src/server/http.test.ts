@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { Duplex } from 'node:stream';
-import test, { type TestContext } from 'node:test';
+import test from 'node:test';
 import { createApp } from '../../server.ts';
+import { DEMO_ANALYSIS, DEMO_TASKS, DEMO_TEAM_MEMBERS } from '../data/demoHackHustly.ts';
 
 function startTestApp() {
   const server = createServer(createApp(true));
@@ -107,4 +108,36 @@ test('invalid or oversized JSON gets actionable API errors', async () => {
   const oversized = await post(JSON.stringify({ briefText: 'a'.repeat(15 * 1024 * 1024) }));
   assert.equal(oversized.status, 413);
   assert.equal(oversized.json().code, 'PAYLOAD_TOO_LARGE');
+});
+
+test('invalid nested payloads are rejected before reaching an AI provider', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected provider request'); });
+  const request = startTestApp();
+  for (const [route, body] of [
+    ['skill-gap', { analysis: {}, members: [null] }],
+    ['skill-gap', { analysis: { requiredSkills: [], rubric: [] }, members: [{}] }],
+    ['execution-plan', { analysis: DEMO_ANALYSIS, members: DEMO_TEAM_MEMBERS, skillGaps: [null] }],
+  ] as const) {
+    const result = await request(`/api/ai/${route}`, JSON.stringify(body));
+    assert.equal(result.status, 400);
+    assert.equal(result.json().code, 'INVALID_PAYLOAD');
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('execution plan accepts the brief and team fields that the UI can edit', async (t) => {
+  const savedEnv = process.env;
+  process.env = { ...savedEnv, NINEROUTER_API_KEY: 'stub', OPEN_ROUTER_API_KEY: '' };
+  t.after(() => { process.env = savedEnv; });
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    choices: [{ message: { content: JSON.stringify({ tasks: DEMO_TASKS }) } }],
+  }));
+  const response = await startTestApp()('/api/ai/execution-plan', JSON.stringify({
+    analysis: { ...DEMO_ANALYSIS, competitionName: '', planningDays: 1.5, objectives: [''], objectiveSourceQuotes: [''] },
+    members: DEMO_TEAM_MEMBERS.map((member) => ({ ...member, preferredRole: '' })),
+    skillGaps: [],
+  }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.json().tasks, DEMO_TASKS.map((task) => ({ ...task, status: 'todo', assignmentChangedManually: false })));
+  assert.equal(fetch.mock.callCount(), 1);
 });

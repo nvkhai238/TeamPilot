@@ -273,3 +273,110 @@ test('weighted progress uses the actual effort of short tasks', () => {
   ];
   assert.equal(computeKanbanProgress(tasks).progressPercent, 25);
 });
+
+test('skill gaps recover rubric links by name when their IDs no longer resolve', () => {
+  const { rubric, requiredSkills } = DEMO_ANALYSIS;
+  for (const linkedRubricIds of [['stale-id'], ['rubric-feasibility', 'stale-id']]) {
+    const skill = { ...requiredSkills[0], linkedRubricIds };
+    const [gap] = computeSkillGapMatrix([skill], [], rubric);
+    assert.equal(gap.status, 'Thiếu');
+    assert.equal(gap.rubricPointsAtRisk, 35);
+    assert.equal(summarizeSkillGapRisk([gap], [skill], rubric).totalPoints, 35);
+  }
+});
+
+test('advanced skills are thin with a single expert and sufficient with a near-level backup', () => {
+  const { rubric, requiredSkills } = DEMO_ANALYSIS;
+  const skill = requiredSkills[0];
+  const expert = { ...DEMO_TEAM_MEMBERS[0], skills: [{ skillName: skill.name, level: 4 }] };
+  const backup = { ...DEMO_TEAM_MEMBERS[1], skills: [{ skillName: skill.name, level: 3 }] };
+  assert.equal(computeSkillGapMatrix([skill], [expert], rubric)[0].status, 'Mỏng');
+  assert.equal(computeSkillGapMatrix([skill], [backup], rubric)[0].status, 'Mỏng');
+  assert.equal(computeSkillGapMatrix([skill], [expert, backup], rubric)[0].status, 'Đủ');
+  assert.equal(computeSkillGapMatrix([skill], [backup, expert], rubric)[0].bestMemberId, expert.id);
+});
+
+test('workload handles fractional capacity and ignores invalid estimates and standby assignments', () => {
+  const [first, second] = DEMO_TEAM_MEMBERS;
+  const members = [{ ...first, availableHoursPerDay: 0.3 }, second];
+  const tasks = [0.1, 0.2].map((effortHours, index) => ({
+    ...DEMO_TASKS[index], effortHours, assigneeId: first.id, backupAssigneeId: second.id,
+  }));
+  const [load, standby] = computeMemberWorkloads(tasks, members, 1);
+  assert.equal(load.assignedHours, 0.3);
+  assert.equal(load.utilizationPercent, 100);
+  assert.equal(load.isOverloaded, false);
+  assert.equal(standby.assignedHours, 0);
+  assert.equal(computeMemberWorkloads([
+    ...tasks, { ...tasks[0], effortHours: -1 }, { ...tasks[0], effortHours: Infinity },
+  ], members, NaN)[0].assignedHours, 0.3);
+  assert.equal(computeMemberWorkloads(tasks, members, NaN)[0].capacityHours, 0.3);
+  assert.equal(computeMemberWorkloads([{ ...tasks[0], effortHours: 0.31 }], members, 1)[0].isOverloaded, true);
+});
+
+test('internal deadline compares Vietnamese wall times and explicit offsets in Vietnam time', () => {
+  const deadlines = DEMO_ANALYSIS.deadlines.slice(0, 2);
+  const suggest = (...times: string[]) => suggestInternalDeadline({
+    suggestedInternalDeadline: '',
+    deadlines: times.map((datetime, index) => ({ ...deadlines[index], datetime })),
+  });
+  assert.equal(suggest('ngày 20/12/2026 lúc 0h30', '2026-12-19T19:00:00Z'), '19/12/2026 21:30');
+  assert.equal(suggest('20/12/2026 01:00', '2026-12-19T21:00:00+05:00'), '19/12/2026 20:00');
+  assert.equal(suggest('29/2/2028 lúc 2:00'), '28/02/2028 23:00');
+  assert.equal(suggest('21 giờ ngày 19 tháng 12 năm 2026'), '19/12/2026 18:00');
+  for (const invalid of ['29/2/2026 02:00', '19/12 21:00', '19/12/2026', '2026-12-19T24:00:00Z', '2026-12-19T08:00+07:99']) {
+    assert.equal(suggest(invalid), 'Trước mốc hạn nộp sớm nhất ít nhất 3 giờ');
+  }
+});
+
+test('a single explicit deadline supplies a safe internal deadline even if the model suggests a later time', () => {
+  const deadline = { ...DEMO_ANALYSIS.deadlines[0], isConflict: false };
+  const suggest = (suggestedInternalDeadline: string) => suggestInternalDeadline({
+    deadlines: [deadline], suggestedInternalDeadline,
+  });
+  assert.equal(suggest('19/12/2026 20:30'), '19/12/2026 18:00');
+  assert.equal(suggest('19/12/2026 17:30'), '19/12/2026 17:30');
+});
+
+test('equivalent spellings of a deadline do not create a conflict', () => {
+  const analysis = validateBriefAnalysisPayload({
+    ...DEMO_ANALYSIS,
+    conflicts: [],
+    deadlines: [
+      DEMO_ANALYSIS.deadlines[0],
+      { ...DEMO_ANALYSIS.deadlines[1], datetime: '2026-12-19T14:00:00Z' },
+    ],
+  });
+  assert.deepEqual(analysis?.conflicts, []);
+  assert.equal(analysis?.deadlines.some(({ isConflict }) => isConflict), false);
+});
+
+test('execution plans reject dangling and cyclic dependencies and accept references in any order', () => {
+  const [first, second] = DEMO_TASKS;
+  const validate = (tasks: unknown[]) => validateExecutionPlanPayload({ tasks }, DEMO_TEAM_MEMBERS, DEMO_ANALYSIS.rubric);
+  assert.equal(validate([{ ...first, dependencies: ['missing'] }]), null);
+  assert.equal(validate([{ ...first, dependencies: [first.id] }]), null);
+  assert.equal(validate([{ ...first, dependencies: [second.id] }, second]), null);
+  assert.deepEqual(validate([second, first])?.map(({ id }) => id), [second.id, first.id]);
+});
+
+test('brief validation assigns AI metadata independently of model-supplied state', () => {
+  const analysis = validateBriefAnalysisPayload({
+    ...DEMO_ANALYSIS, analyzedAt: 123, dataSourceLabel: 'demo',
+    conflicts: [{ ...DEMO_ANALYSIS.conflicts[0], confirmed: true, chosenResolution: 'Tự xác nhận' }],
+  });
+  assert.equal(analysis?.dataSourceLabel, 'ai');
+  assert.equal(typeof analysis?.analyzedAt, 'string');
+  assert.equal(analysis?.conflicts[0].confirmed, false);
+  assert.equal(analysis?.conflicts[0].chosenResolution, undefined);
+});
+
+test('a separate brief conflict does not hide discrepant flagged submission times', () => {
+  const analysis = validateBriefAnalysisPayload({
+    ...DEMO_ANALYSIS,
+    conflicts: [{
+      ...DEMO_ANALYSIS.conflicts[0], id: 'conflict-video', field: 'Giới hạn thời lượng video',
+    }],
+  });
+  assert.deepEqual(analysis?.conflicts.map(({ id }) => id), ['conflict-video', 'conflict-deadline']);
+});
