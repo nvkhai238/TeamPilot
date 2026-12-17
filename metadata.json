@@ -1,0 +1,6 @@
+{
+  "name": "Hustly TeamPilot",
+  "description": "AI copilot cho giai đoạn sau khi lập đội thi đấu: phân tích đề và rubric, phát hiện skill gap, phân công có giải thích, Kanban tiến độ và canh nộp bài đúng hạn.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
