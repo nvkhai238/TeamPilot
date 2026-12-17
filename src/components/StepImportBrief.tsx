@@ -181,7 +181,7 @@ export function StepImportBrief({
           <textarea
             id="brief-textarea"
             rows={6}
-            aria-describedby="brief-text-count"
+            aria-describedby="brief-privacy brief-text-count"
             aria-invalid={isTextTooLong || undefined}
             value={rawBriefText}
             readOnly={isAnalyzing}
@@ -189,9 +189,12 @@ export function StepImportBrief({
             placeholder="Dán đề bài hoặc thêm ghi chú cho tệp PDF."
             className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
           />
-          <p id="brief-text-count" className="text-right text-xs tabular-nums text-slate-600 dark:text-slate-400">
-            {briefLength.toLocaleString('vi-VN')} / {MAX_TEXT_CHARS.toLocaleString('vi-VN')} ký tự
-          </p>
+          <div className="flex flex-wrap justify-between gap-x-3 text-xs text-slate-600 dark:text-slate-400">
+            <p id="brief-privacy">Chỉ dùng đề công khai. Nội dung gửi đi sẽ được dịch vụ AI xử lý.</p>
+            <p id="brief-text-count" className="ml-auto tabular-nums">
+              {briefLength.toLocaleString('vi-VN')} / {MAX_TEXT_CHARS.toLocaleString('vi-VN')} ký tự
+            </p>
+          </div>
         </div>
 
         {isTextTooLong && (

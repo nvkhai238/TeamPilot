@@ -8,7 +8,6 @@ interface StepTeamProfileProps {
   members: TeamMember[];
   requiredSkills: RequiredSkill[];
   planningDays: number;
-  isDemoMode: boolean;
   onChangeMembers: (members: TeamMember[]) => void;
   onRunSkillGap: () => void;
 }
@@ -17,7 +16,6 @@ export function StepTeamProfile({
   members,
   requiredSkills,
   planningDays,
-  isDemoMode,
   onChangeMembers,
   onRunSkillGap,
 }: StepTeamProfileProps) {
@@ -103,7 +101,6 @@ export function StepTeamProfile({
       <StepHeader title="Hồ sơ đội" description={
         members.length > 0 && <>
           {members.length} thành viên · {totalHoursPerDay} giờ/ngày · {totalSprintCapacity} giờ trong {planningDays} ngày
-          {!isDemoMode && members.some((member) => member.isSynthetic) && ' · Có thành viên giả lập'}
         </>
       }>
         {members.length > 0 && (

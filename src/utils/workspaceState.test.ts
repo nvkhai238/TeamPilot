@@ -53,3 +53,13 @@ test('unreadable saved workspaces fall back to the import step', () => {
   assert.equal(restoreWorkspace('invalid json', false).activeStep, 'import');
   assert.equal(restoreWorkspace('{"activeStep":"kanban","tasks":null}', false).activeStep, 'import');
 });
+
+test('saved workspaces reopen at the step that supplies missing navigation prerequisites', () => {
+  const state = createDemoState('kanban');
+  state.tasks = [];
+  assert.equal(restoreWorkspace(serializeWorkspace(state), false).activeStep, 'plan');
+
+  state.activeStep = 'skillgap';
+  state.members = [];
+  assert.equal(restoreWorkspace(serializeWorkspace(state), false).activeStep, 'team');
+});

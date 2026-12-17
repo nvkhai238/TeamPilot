@@ -91,6 +91,8 @@ export default function App() {
 
   const stepIndex = STEP_ITEMS.findIndex(({ id }) => id === state.activeStep);
   const stepCount = STEP_ITEMS.length;
+  const syntheticLabel = state.isDemoMode ? 'Dữ liệu giả lập' :
+    state.members.some((member) => member.isSynthetic) ? 'Có thành viên giả lập' : null;
 
   useEffect(() => {
     if (previousStep.current === state.activeStep) return;
@@ -361,9 +363,9 @@ export default function App() {
             <span className="min-w-0 flex-1 truncate text-sm font-semibold" title={state.analysis?.competitionName}>
               {state.analysis?.competitionName || 'TeamPilot'}
             </span>
-            {state.isDemoMode && (
+            {syntheticLabel && (
               <span className="shrink-0 rounded-md bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-                Dữ liệu giả lập
+                {syntheticLabel}
               </span>
             )}
             {stepIndex >= 0 && (
@@ -421,7 +423,6 @@ export default function App() {
               members={state.members}
               requiredSkills={state.analysis.requiredSkills}
               planningDays={state.analysis.planningDays}
-              isDemoMode={state.isDemoMode}
               onChangeMembers={handleMembersChange}
               onRunSkillGap={() => selectStep('skillgap')}
             />

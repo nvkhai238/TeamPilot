@@ -20,6 +20,7 @@ export function buildWorkspaceMarkdown({
   const progress = computeKanbanProgress(tasks);
   const lines = [`# ${inlineMarkdown(analysis?.competitionName || 'Hustly TeamPilot')}`, ''];
   if (isDemoMode || planSource === 'demo') lines.push('Dữ liệu giả lập', '');
+  else if (members.some((member) => member.isSynthetic)) lines.push('Có thành viên giả lập', '');
   if (internalDeadline.trim()) lines.push(`Hạn nội bộ: ${inlineMarkdown(internalDeadline)}`, '');
   lines.push('## Kế hoạch thực thi', '',
     `Tiến độ: ${progress.progressPercent}% (${progress.doneEffort}/${progress.totalEffort} giờ)`, '');

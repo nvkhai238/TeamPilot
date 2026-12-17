@@ -18,6 +18,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/src/server/geminiService.ts ./src/server/
 COPY --from=build /app/src/types/teampilot.ts ./src/types/
+COPY --from=build /app/src/utils/briefUpload.ts ./src/utils/
 COPY --from=build /app/src/utils/teampilotLogic.ts ./src/utils/
 
 USER node

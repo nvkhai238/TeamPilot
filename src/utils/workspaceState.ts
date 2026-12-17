@@ -109,8 +109,12 @@ export function restoreWorkspace(raw: string | null, autostart: boolean): TeamPi
       !Array.isArray(saved.skillGaps) || !Array.isArray(saved.submissionChecklist)) {
       return createEmptyState();
     }
+    let activeStep = saved.activeStep;
+    if (activeStep === 'kanban' && !saved.tasks.length) activeStep = 'plan';
+    if ((activeStep === 'plan' || activeStep === 'skillgap') && !saved.members.length) activeStep = 'team';
     return {
       ...saved,
+      activeStep,
       uploadedFileName: null,
       tasks: reconcileTaskAssignments(saved.tasks, saved.members),
     };

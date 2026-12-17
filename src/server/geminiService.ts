@@ -48,6 +48,10 @@ function getProviders(): ChatProvider[] {
   return providers;
 }
 
+export function getConfiguredProviderNames(): string[] {
+  return getProviders().map(({ name }) => name);
+}
+
 export async function callChatJson(params: {
   system: string;
   userText: string;

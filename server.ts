@@ -6,6 +6,7 @@ import {
   analyzeBriefWithGemini,
   analyzeSkillGapWithGemini,
   generateExecutionPlanWithGemini,
+  getConfiguredProviderNames,
   mapGeminiError,
 } from './src/server/geminiService.ts';
 import { hasPdfMarkers, MAX_PDF_BYTES, MAX_TEXT_CHARS } from './src/utils/briefUpload.ts';
@@ -17,23 +18,17 @@ const __dirname = path.dirname(__filename);
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 20;
 
-const requestLogByIp = new Map<string, number[]>();
-
-function checkRateLimit(ip: string): { allowed: boolean; retryAfterSec: number } {
-  const now = Date.now();
-  const timestamps = (requestLogByIp.get(ip) ?? []).filter(
-    (ts) => now - ts < RATE_LIMIT_WINDOW_MS
-  );
-  if (timestamps.length >= RATE_LIMIT_MAX_REQUESTS) {
-    const oldest = timestamps[0] ?? now;
-    const retryAfterSec = Math.max(1, Math.ceil((RATE_LIMIT_WINDOW_MS - (now - oldest)) / 1000));
-    requestLogByIp.set(ip, timestamps);
-    return { allowed: false, retryAfterSec };
-  }
-  timestamps.push(now);
-  requestLogByIp.set(ip, timestamps);
-  return { allowed: true, retryAfterSec: 0 };
-}
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' https://fonts.googleapis.com",
+  "style-src-attr 'unsafe-inline'",
+  "font-src 'self' https://fonts.gstatic.com",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+].join('; ');
 
 export const analyzeBrief: express.RequestHandler = async (req, res) => {
   try {
@@ -111,37 +106,55 @@ export const analyzeBrief: express.RequestHandler = async (req, res) => {
   }
 };
 
-async function startServer() {
-  await import('dotenv/config');
+export function createApp(isProd = process.env.NODE_ENV === 'production') {
   const app = express();
-  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  // Cloud Run puts a proxy in front of the container. Direct local clients use the socket address.
+  if (process.env.K_SERVICE) app.set('trust proxy', 1);
 
-  // Allow up to 15mb JSON body so a 10MB base64 PDF (~13.4MB) can be validated explicitly with 413/400
-  app.use('/api', express.json({ limit: '15mb' }));
-
-  app.get('/api/health', (_req, res) => {
-    res.json({
-      ok: true,
-      aiConfigured: Boolean(
-        process.env.NINEROUTER_API_KEY?.trim() || process.env.OPEN_ROUTER_API_KEY?.trim()
-      ),
+  app.use((_req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'X-Frame-Options': 'DENY',
     });
+    if (isProd) res.set('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+    next();
   });
 
-  // Apply sliding-window rate limiting to AI endpoints
+  app.get('/api/health', (_req, res) => {
+    const providers = getConfiguredProviderNames();
+    res.set('Cache-Control', 'no-store').json({ ok: true, aiConfigured: providers.length > 0, providers });
+  });
+
+  const requestLogByIp = new Map<string, number[]>();
+  let nextRateLimitCleanup = 0;
+
   app.use('/api/ai', (req, res, next) => {
+    const now = Date.now();
+    if (now >= nextRateLimitCleanup) {
+      for (const [ip, timestamps] of requestLogByIp) {
+        if (now - timestamps[timestamps.length - 1] >= RATE_LIMIT_WINDOW_MS) requestLogByIp.delete(ip);
+      }
+      nextRateLimitCleanup = now + RATE_LIMIT_WINDOW_MS;
+    }
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    const { allowed, retryAfterSec } = checkRateLimit(ip);
-    if (!allowed) {
-      res.status(429).json({
+    const timestamps = (requestLogByIp.get(ip) ?? []).filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+    if (timestamps.length >= RATE_LIMIT_MAX_REQUESTS) {
+      const retryAfterSec = Math.ceil((RATE_LIMIT_WINDOW_MS - (now - timestamps[0])) / 1000);
+      res.set('Retry-After', String(retryAfterSec)).status(429).json({
         error: `Bạn thao tác quá nhanh. Vui lòng đợi ${retryAfterSec} giây rồi thử lại.`,
         code: 'RATE_LIMITED',
       });
       return;
     }
+    timestamps.push(now);
+    requestLogByIp.set(ip, timestamps);
     next();
   });
 
+  // A 10 MiB PDF expands to about 13.34 MiB as base64.
+  app.use('/api/ai', express.json({ limit: '15mb' }));
   app.post('/api/ai/analyze-brief', analyzeBrief);
 
   app.post('/api/ai/skill-gap', async (req, res) => {
@@ -200,8 +213,7 @@ async function startServer() {
     }
   });
 
-  // Error handler for oversized JSON body
-  app.use(
+  app.use('/api',
     (
       err: { type?: string; status?: number },
       _req: express.Request,
@@ -219,19 +231,19 @@ async function startServer() {
         res.status(400).json({ error: 'Dữ liệu gửi lên không đúng định dạng JSON.', code: 'INVALID_JSON' });
         return;
       }
+      if (err?.status === 415) {
+        res.status(415).json({ error: 'Vui lòng gửi dữ liệu JSON dùng mã hóa UTF-8.', code: 'UNSUPPORTED_ENCODING' });
+        return;
+      }
       next(err);
     }
   );
 
-  const isProd = process.env.NODE_ENV === 'production';
-  if (!isProd) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Không tìm thấy đường dẫn API.', code: 'API_NOT_FOUND' });
+  });
+
+  if (isProd) {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
@@ -239,9 +251,24 @@ async function startServer() {
       if (fs.existsSync(indexHtml)) {
         res.sendFile(indexHtml);
       } else {
-        res.status(404).send('Build output not found.');
+        res.status(503).send('Ứng dụng chưa sẵn sàng. Vui lòng liên hệ người quản trị.');
       }
     });
+  }
+  return app;
+}
+
+async function startServer() {
+  await import('dotenv/config');
+  const isProd = process.env.NODE_ENV === 'production';
+  const app = createApp(isProd);
+  if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
   }
 
   const port = Number(process.env.PORT) || 3000;
