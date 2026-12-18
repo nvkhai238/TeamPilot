@@ -519,3 +519,18 @@ test('brief route fills missing fields without overwriting or colliding with mod
     assert.equal(clamped.payload.analysis?.planningDays, 30);
   });
 });
+
+test('callChatJson sends PDFs to Gemini as image_url and to OpenRouter as file', async () => {
+  const parts: Array<{ host: string; type: string }> = [];
+  await withStubbedEnvAndFetch({ GEMINI_API_KEY_1: 'g1', OPEN_ROUTER_API_KEY: 'or' }, async (url, init) => {
+    const content = JSON.parse(String(init?.body)).messages[1].content as Array<{ type: string }>;
+    parts.push({ host: new URL(String(url)).host, type: content[0].type });
+    return parts.length === 1 ? new Response('fail', { status: 500 }) : Response.json({ choices: [{ message: { content: '{"ok":true}' } }] });
+  }, async () => {
+    await callChatJson({ system: 's', userText: 'u', pdfBase64: 'JVBERi0xLjQ=', schema: { type: 'object' } });
+  });
+  assert.deepEqual(parts, [
+    { host: 'generativelanguage.googleapis.com', type: 'image_url' },
+    { host: 'openrouter.ai', type: 'file' },
+  ]);
+});

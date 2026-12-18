@@ -111,15 +111,15 @@ export async function callChatJson(params: {
     throw new Error('AI_API_KEY_MISSING');
   }
 
-  const userContent = params.pdfBase64
+  const pdfDataUri = params.pdfBase64
+    ? `data:application/pdf;base64,${params.pdfBase64.replace(/^data:application\/pdf;base64,/i, '')}`
+    : '';
+  // Gemini's OpenAI-compatible API rejects "file" parts but reads a PDF data URI sent as image_url.
+  const userContentFor = (provider: ChatProvider) => pdfDataUri
     ? [
-        {
-          type: 'file',
-          file: {
-            filename: params.fileName || 'document.pdf',
-            file_data: `data:application/pdf;base64,${params.pdfBase64.replace(/^data:application\/pdf;base64,/i, '')}`,
-          },
-        },
+        provider.name === 'Gemini'
+          ? { type: 'image_url', image_url: { url: pdfDataUri } }
+          : { type: 'file', file: { filename: params.fileName || 'document.pdf', file_data: pdfDataUri } },
         { type: 'text', text: params.userText },
       ]
     : params.userText;
@@ -129,9 +129,9 @@ export async function callChatJson(params: {
 
   // Gateways can ignore response_format.json_schema, so include the schema in the prompt.
   const systemContent = `${params.system}\n\nReturn only valid JSON matching this JSON Schema exactly (same field names, all required fields):\n${JSON.stringify(params.schema)}`;
-  const messages = [
+  const messagesFor = (provider: ChatProvider) => [
     { role: 'system', content: systemContent },
-    { role: 'user', content: userContent },
+    { role: 'user', content: userContentFor(provider) },
   ];
   const schemaFormat = { type: 'json_schema', json_schema: { name: 'result', schema: params.schema, strict: false } };
   for (const provider of providers) {
@@ -145,7 +145,7 @@ export async function callChatJson(params: {
         Authorization: `Bearer ${provider.apiKey}`,
       },
       // Low reasoning keeps structured calls well under the timeout (matches the old Gemini thinking_level: 'low').
-      body: JSON.stringify({ model: provider.model, messages, response_format, reasoning_effort: 'low', stream: false }),
+      body: JSON.stringify({ model: provider.model, messages: messagesFor(provider), response_format, reasoning_effort: 'low', stream: false }),
       signal: AbortSignal.timeout(Math.min(REQUEST_TIMEOUT_MS, Math.ceil(remainingBudget(deadline)))),
     });
 

@@ -228,6 +228,9 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
     res.status(404).json({ error: 'Không tìm thấy đường dẫn API.', code: 'API_NOT_FOUND' });
   });
 
+  // On Vercel the Express function owns "/", while index.html lives on the CDN outside the function bundle.
+  if (process.env.VERCEL) app.get('/', (_req, res) => res.redirect(307, '/index.html'));
+
   if (isProd && !process.env.VERCEL) {
     const publicDir = path.resolve(import.meta.dirname, 'public');
     const indexHtml = path.join(publicDir, 'index.html');
