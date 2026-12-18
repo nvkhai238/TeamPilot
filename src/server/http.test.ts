@@ -157,7 +157,7 @@ test('invalid nested payloads are rejected before reaching an AI provider', asyn
   assert.equal(fetch.mock.callCount(), 0);
 });
 
-test('CV extraction validates text and known skills before calling AI', async (t) => {
+test('CV extraction validates text, PDFs and known skills before calling AI', async (t) => {
   const savedEnv = process.env;
   process.env = { GEMINI_API_KEY: 'stub' };
   t.after(() => { process.env = savedEnv; });
@@ -166,6 +166,8 @@ test('CV extraction validates text and known skills before calling AI', async (t
   for (const [body, status, code] of [
     [{ text: ' \n ' }, 400, 'EMPTY_INPUT'],
     [{ text: 'a'.repeat(12001) }, 413, 'TEXT_TOO_LARGE'],
+    [{ text: 'React', pdfBase64: Buffer.from('plain text').toString('base64') }, 400, 'INVALID_PDF'],
+    [{ pdfBase64: Buffer.alloc(MAX_PDF_BYTES + 1).toString('base64') }, 413, 'FILE_TOO_LARGE'],
     [{ text: 'React', knownSkills: ['React', 1] }, 400, 'INVALID_PAYLOAD'],
     [{ text: 'React', knownSkills: Array.from({ length: 61 }, (_, i) => `Skill ${i}`) }, 400, 'INVALID_PAYLOAD'],
   ] as const) {
@@ -174,6 +176,29 @@ test('CV extraction validates text and known skills before calling AI', async (t
     assert.equal(response.json().code, code);
   }
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('CV extraction forwards a PDF with or without notes and retains evidence from the file', async (t) => {
+  const savedEnv = process.env;
+  process.env = { NINEROUTER_API_KEY: 'stub' };
+  t.after(() => { process.env = savedEnv; });
+  const profile = { skills: [{ skillName: 'React', level: 3, evidence: 'Làm ứng dụng React' }] };
+  const pdfBase64 = Buffer.from('%PDF-1.7\n%%EOF\n').toString('base64');
+  const dataUrl = `data:application/pdf;base64,${pdfBase64}`;
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    choices: [{ message: { content: JSON.stringify(profile) } }],
+  }));
+  const request = startTestApp();
+  for (const body of [{ pdfBase64: dataUrl }, { pdfBase64, text: 'Ghi chú' }]) {
+    const response = await request('/api/ai/extract-skills', JSON.stringify({ ...body, fileName: 'cv.pdf' }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.json().profile, profile);
+    const init = fetch.mock.calls.at(-1)!.arguments[1];
+    const [file, notes] = JSON.parse(String(init?.body)).messages[1].content;
+    assert.deepEqual(file.file, { filename: 'cv.pdf', file_data: dataUrl });
+    if (body.text) assert.match(notes.text, /Ghi chú/);
+  }
+  assert.equal(fetch.mock.callCount(), 2);
 });
 
 test('CV extraction drops invalid skills and merges normalized duplicates with their evidence', async (t) => {
