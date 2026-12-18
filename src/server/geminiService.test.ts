@@ -115,7 +115,7 @@ test('callChatJson prefers 9router over OpenRouter and formats PDF content block
       assert.equal(calls.length, 1);
       assert.equal(calls[0].url, 'http://localhost:20128/v1/chat/completions');
       assert.equal(calls[0].auth, 'Bearer nr-key');
-      assert.equal(calls[0].body.model, 'ag/gemini-4-hydrogen-low');
+      assert.equal(calls[0].body.model, 'teampilot-free');
       assert.equal(calls[0].body.stream, false);
       assert.deepEqual(calls[0].body.response_format, {
         type: 'json_schema',

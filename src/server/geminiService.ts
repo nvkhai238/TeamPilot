@@ -33,7 +33,7 @@ function getProviders(): ChatProvider[] {
         ''
       ),
       apiKey: nineRouterKey,
-      model: process.env.NINEROUTER_MODEL?.trim() || 'ag/gemini-4-hydrogen-low',
+      model: process.env.NINEROUTER_MODEL?.trim() || 'teampilot-free',
     });
   }
 
