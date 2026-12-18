@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Request, Response as ExpressResponse } from 'express';
 import { analyzeBrief } from '../../server.ts';
-import { DEMO_ANALYSIS, DEMO_SKILL_GAPS, DEMO_TASKS, DEMO_TEAM_MEMBERS } from '../data/demoHackHustly.ts';
+import { DEMO_ANALYSIS, DEMO_BRIEF_TEXT, DEMO_SKILL_GAPS, DEMO_TASKS, DEMO_TEAM_MEMBERS } from '../data/demoHackHustly.ts';
 import { MAX_PDF_BYTES } from '../utils/briefUpload.ts';
 import type { AiTrace } from '../types/teampilot.ts';
 import { analyzeBriefWithGemini, analyzeSkillGapWithGemini, callChatJson, generateExecutionPlanWithGemini, mapGeminiError } from './geminiService.ts';
@@ -401,7 +401,7 @@ test('the structured-result retry shares the deadline and uses only its remainin
   }, async () => {
     const result = await postBrief({ briefText: 'Đề kiểm thử' });
     assert.equal(result.payload.code, 'AI_UPSTREAM_ERROR');
-    assert.deepEqual(timeout.mock.calls.map(({ arguments: args }) => args[0]), [90_000, 20_000]);
+    assert.deepEqual(timeout.mock.calls.map(({ arguments: args }) => args[0]), [30_000, 20_000]);
   });
 });
 
@@ -413,7 +413,7 @@ test('brief route forwards pasted text and PDF, and retries malformed model cont
       ? modelReply('invalid json')
       : modelReply('\u0060\u0060\u0060json\n' + JSON.stringify(DEMO_ANALYSIS) + '\n\u0060\u0060\u0060');
   }, async () => {
-    const pasted = await postBrief({ briefText: 'Đề bài kiểm thử' });
+    const pasted = await postBrief({ briefText: 'Đề bài kiểm thử\n' + DEMO_BRIEF_TEXT });
     assert.equal(pasted.status, 200);
     assert.equal(pasted.payload.analysis?.dataSourceLabel, 'ai');
     assert.equal(pasted.payload.analysis?.conflicts[0].confirmed, false);
@@ -461,7 +461,10 @@ test('brief route distinguishes invalid AI JSON, quota and network errors withou
   for (const [reply, status, code, expectedCalls, traceStatus] of [
     [() => Response.json({ choices: [] }), 502, 'INVALID_AI_SCHEMA', 2, 200],
     [() => modelReply(JSON.stringify({ ...DEMO_ANALYSIS, rubric: [null] })), 502, 'INVALID_AI_SCHEMA', 2, 200],
-    [() => modelReply(JSON.stringify({ ...DEMO_ANALYSIS, requiredSkills: [] })), 502, 'INVALID_AI_SCHEMA', 2, 200],
+    [() => modelReply(JSON.stringify({ ...DEMO_ANALYSIS,
+      objectives: [], rules: [], rubric: [], deliverables: [], deadlines: [], requiredSkills: [], conflicts: [],
+      objectiveSourceQuotes: [], ruleSourceQuotes: [],
+    })), 502, 'INVALID_AI_SCHEMA', 2, 200],
     [() => new Response('rate limited', { status: 429 }), 429, 'AI_QUOTA_EXCEEDED', 1, 429],
     [() => { throw new TypeError('fetch failed'); }, 502, 'AI_UPSTREAM_ERROR', 1, 'network_error'],
     [() => { throw new DOMException('request timed out', 'TimeoutError'); }, 502, 'AI_UPSTREAM_ERROR', 1, 'timeout'],
@@ -588,4 +591,41 @@ test('callChatJson sends PDFs to Gemini as image_url and to OpenRouter as file',
     { host: 'generativelanguage.googleapis.com', type: 'image_url' },
     { host: 'openrouter.ai', type: 'file' },
   ]);
+});
+
+test('partial extraction works without rubric or skills and excludes unmatched pasted quotes', async () => {
+  const draft = {
+    ...DEMO_ANALYSIS, rubric: [], requiredSkills: [],
+    objectives: ['Build a web app', 'Demo it'], objectiveSourceQuotes: ['Web app', 'Invented quote'],
+    objectiveSourcePages: [1, null],
+    deliverables: [{ ...DEMO_ANALYSIS.deliverables[0], sourcePage: 3 }],
+  };
+  await withStubbedEnvAndFetch({ GEMINI_API_KEY: 'stub' }, async () => modelReply(JSON.stringify(draft)), async () => {
+    const result = await analyzeBriefWithGemini({ briefText: 'Web\napp' });
+    assert.deepEqual(result.rubric, []);
+    assert.deepEqual(result.requiredSkills, []);
+    assert.deepEqual(result.objectiveSourceQuotes, ['Web app', '']);
+    assert.equal(result.objectiveSourcePages, undefined);
+    assert.equal(result.deliverables[0].sourcePage, undefined);
+    assert.equal(result.deliverables[0].sourceQuote, '');
+    assert.equal(result.conflicts[0].sourceA, 'Chưa xác minh');
+    const pdf = await analyzeBriefWithGemini({ pdfBase64: TEST_PDF });
+    assert.match(pdf.deliverables[0].sourceQuote ?? '', /^Cần đối chiếu PDF/);
+    assert.deepEqual(pdf.objectiveSourcePages, [1, null]);
+    assert.equal(pdf.deliverables[0].sourcePage, 3);
+  });
+});
+
+test('a timeout skips redundant model keys when another provider is available', async () => {
+  const trace = emptyTrace();
+  await withStubbedEnvAndFetch({
+    GEMINI_API_KEY_1: 'key1', GEMINI_API_KEY_2: 'key2', OPEN_ROUTER_API_KEY: 'other',
+  }, async (url) => {
+    if (String(url).includes('googleapis')) throw new DOMException('request timed out', 'TimeoutError');
+    return modelReply(JSON.stringify(DEMO_ANALYSIS));
+  }, async () => {
+    await analyzeBriefWithGemini({ briefText: DEMO_BRIEF_TEXT }, trace);
+    assert.deepEqual(trace.steps.map(({ provider }) => provider), ['Gemini', 'OpenRouter']);
+    assert.equal(trace.finalProvider, 'OpenRouter');
+  });
 });

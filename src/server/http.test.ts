@@ -247,11 +247,21 @@ test('execution plan accepts the brief and team fields that the UI can edit', as
     choices: [{ message: { content: JSON.stringify({ tasks: DEMO_TASKS }) } }],
   }));
   const response = await startTestApp()('/api/ai/execution-plan', JSON.stringify({
-    analysis: { ...DEMO_ANALYSIS, competitionName: '', planningDays: 1.5, objectives: [''], objectiveSourceQuotes: [''] },
+    analysis: { ...DEMO_ANALYSIS, competitionName: '', planningDays: 2.5, objectives: [''], objectiveSourceQuotes: [''] },
     members: DEMO_TEAM_MEMBERS.map((member) => ({ ...member, preferredRole: '' })),
     skillGaps: [],
   }));
   assert.equal(response.status, 200);
   assert.deepEqual(response.json().tasks, DEMO_TASKS.map((task) => ({ ...task, status: 'todo', assignmentChangedManually: false })));
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('a team with no hours gets a recoverable error before AI planning', async () => {
+  const response = await startTestApp()('/api/ai/execution-plan', JSON.stringify({
+    analysis: DEMO_ANALYSIS,
+    members: DEMO_TEAM_MEMBERS.map((member) => ({ ...member, availableHoursPerDay: 0 })),
+    skillGaps: [],
+  }));
+  assert.equal(response.status, 400);
+  assert.equal(response.json().code, 'NO_TEAM_CAPACITY');
 });

@@ -27,6 +27,21 @@ test('Markdown exports the latest plan and manual checklist with safe inline tex
   assert.ok(!markdown.includes('<script>'));
 });
 
+test('Markdown includes page references only alongside their escaped source quotes', () => {
+  const state = createDemoState();
+  assert.doesNotMatch(buildWorkspaceMarkdown(state), /tr\. \d+/);
+  const analysis = state.analysis!;
+  analysis.rubric[0].sourceQuote = 'Score <25%>';
+  analysis.rubric[0].sourcePage = 2;
+  analysis.rules = ['Submit', 'Present'];
+  analysis.ruleSourceQuotes = ['Submit online', 'Present live'];
+  analysis.ruleSourcePages = [null, 5];
+  const markdown = buildWorkspaceMarkdown(state);
+  assert.match(markdown, /Score \\<25%\\>.*tr\. 2/);
+  assert.match(markdown, /Present live.*tr\. 5/);
+  assert.doesNotMatch(markdown, /Submit online.*tr\./);
+});
+
 test('Markdown handles an empty plan and checklist', () => {
   const state = createDemoState();
   const result = buildWorkspaceMarkdown({ ...state, tasks: [], submissionChecklist: [] });

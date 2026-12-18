@@ -166,7 +166,7 @@ export function StepSubmissionGuardian({
       {/* Checklist items */}
       <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5">
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-          Danh sách kiểm tra sản phẩm nộp bài
+          Sản phẩm và quy định nộp bài
         </h2>
 
         <p className="text-sm text-slate-600 dark:text-slate-300">
@@ -202,7 +202,7 @@ export function StepSubmissionGuardian({
                 <div
                   className="flex flex-wrap items-center gap-1.5"
                   role="group"
-                  aria-label={`Trạng thái ${item.deliverableTitle}`}
+                  aria-label={`Trạng thái ${item.id.startsWith('rule-') ? item.requirement : item.deliverableTitle}`}
                 >
                   {STATUS_OPTIONS.map((opt) => {
                     const isActive = item.status === opt.value;

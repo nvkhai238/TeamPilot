@@ -6,12 +6,13 @@ import {
   DEMO_TASKS,
   DEMO_TEAM_MEMBERS,
 } from '../data/demoHackHustly.ts';
-import type { AppStep, CompetitionAnalysis, TeamPilotWorkspaceState } from '../types/teampilot.ts';
+import type { AppStep, CompetitionAnalysis, TeamMember, TeamPilotWorkspaceState } from '../types/teampilot.ts';
 import {
   buildSubmissionChecklistFromAnalysis,
   computeSkillGapMatrix,
   getLinkedRubric,
   isDeadlineConflict,
+  normalizeRubricWeights,
   reconcileTaskAssignments,
   suggestInternalDeadline,
 } from './teampilotLogic.ts';
@@ -31,6 +32,7 @@ export function createEmptyState(): TeamPilotWorkspaceState {
     skillGapSource: null,
     tasks: [],
     planSource: null,
+    planNeedsReview: false,
     aiTraces: {},
     submissionChecklist: [],
     internalDeadline: '',
@@ -50,10 +52,28 @@ export function createDemoState(targetStep: AppStep = 'analysis'): TeamPilotWork
     skillGapSource: 'demo',
     tasks: structuredClone(DEMO_TASKS),
     planSource: 'demo',
+    planNeedsReview: false,
     aiTraces: {},
     submissionChecklist: structuredClone(DEMO_SUBMISSION_CHECKLIST),
     internalDeadline: DEMO_ANALYSIS.suggestedInternalDeadline,
     lastSavedAt: new Date().toISOString(),
+  };
+}
+
+export function updateWorkspaceMembers(prev: TeamPilotWorkspaceState, updatedMembers: TeamMember[]): TeamPilotWorkspaceState {
+  if (!prev.analysis) return prev;
+  return {
+    ...prev,
+    members: updatedMembers,
+    planNeedsReview: prev.tasks.length > 0,
+    skillGaps: computeSkillGapMatrix(prev.analysis.requiredSkills, updatedMembers, prev.analysis.rubric),
+    skillGapSource: 'computed',
+    aiTraces: { ...prev.aiTraces, skillGaps: undefined },
+    tasks: reconcileTaskAssignments(prev.tasks, updatedMembers),
+    submissionChecklist: prev.submissionChecklist.map((item) => ({
+      ...item,
+      ownerMemberId: updatedMembers.find((member) => member.id === item.ownerMemberId)?.id ?? '',
+    })),
   };
 }
 
@@ -111,7 +131,7 @@ export function updateWorkspaceAnalysis(state: TeamPilotWorkspaceState, updated:
         linkedRubricWeight: criterion?.weight ?? 0,
       };
     }) : state.tasks,
-    submissionChecklist: analysis.deliverables !== previous.deliverables
+    submissionChecklist: analysis.deliverables !== previous.deliverables || analysis.rules !== previous.rules
       ? buildSubmissionChecklistFromAnalysis(analysis, state.members, state.submissionChecklist, previous.deliverables)
       : state.submissionChecklist,
   };
@@ -136,12 +156,22 @@ export function restoreWorkspace(raw: string | null, autostart: boolean): TeamPi
     let activeStep = saved.activeStep;
     if (activeStep === 'kanban' && !saved.tasks.length) activeStep = 'plan';
     if ((activeStep === 'plan' || activeStep === 'skillgap') && !saved.members.length) activeStep = 'team';
-    return {
+    const restored: TeamPilotWorkspaceState = {
       ...saved,
       activeStep,
       uploadedFileName: null,
       tasks: reconcileTaskAssignments(saved.tasks, saved.members),
+      submissionChecklist: saved.analysis
+        ? buildSubmissionChecklistFromAnalysis(saved.analysis, saved.members, saved.submissionChecklist)
+        : saved.submissionChecklist,
     };
+    if (parsed.rubricUnit !== 'percent' && saved.analysis?.dataSourceLabel === 'ai') {
+      const rubric = normalizeRubricWeights(saved.analysis.rubric);
+      if (rubric.some((item, index) => item.weight !== saved.analysis!.rubric[index].weight)) {
+        return updateWorkspaceAnalysis(restored, { ...saved.analysis, rubric });
+      }
+    }
+    return restored;
   } catch {
     return createEmptyState();
   }
@@ -156,12 +186,14 @@ function isSavedWorkspace(value: unknown): value is TeamPilotWorkspaceState {
     isList(value.skillGaps, isSkillGapEntry) && isUniqueRows(value.submissionChecklist, isSubmissionItem) &&
     (value.skillGapSource === null || value.skillGapSource === 'ai' || value.skillGapSource === 'demo' || value.skillGapSource === 'computed') &&
     (value.planSource === null || value.planSource === 'ai' || value.planSource === 'demo') &&
+    typeof value.planNeedsReview === 'boolean' &&
     typeof value.internalDeadline === 'string' && (value.lastSavedAt === null || typeof value.lastSavedAt === 'string');
 }
 
 export function serializeWorkspace(state: TeamPilotWorkspaceState): string {
   return JSON.stringify({
     ...state,
+    rubricUnit: 'percent',
     uploadedFileName: null,
     lastSavedAt: new Date().toISOString(),
   });

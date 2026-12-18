@@ -60,5 +60,19 @@ export function buildWorkspaceMarkdown({
     );
     if (item.evidenceUrlOrNote.trim()) lines.push(`  - Ghi chú: ${inlineMarkdown(item.evidenceUrlOrNote)}`);
   }
+
+  if (analysis) {
+    const citations: string[] = [];
+    const cite = (label: string, quote?: string, page?: number | null) => {
+      if (quote && page) citations.push(`- ${inlineMarkdown(label)}: ${inlineMarkdown(quote)} · tr. ${page}`);
+    };
+    analysis.rubric.forEach((item) => cite(item.name, item.sourceQuote, item.sourcePage));
+    analysis.deliverables.forEach((item) => cite(item.title, item.sourceQuote, item.sourcePage));
+    analysis.deadlines.forEach((item) => cite(item.label, item.sourceQuote, item.sourcePage));
+    analysis.requiredSkills.forEach((item) => cite(item.name, item.sourceQuote, item.sourcePage));
+    analysis.objectives.forEach((text, i) => cite(text, analysis.objectiveSourceQuotes?.[i], analysis.objectiveSourcePages?.[i]));
+    analysis.rules.forEach((text, i) => cite(text, analysis.ruleSourceQuotes?.[i], analysis.ruleSourcePages?.[i]));
+    if (citations.length) lines.push('', '## Nguồn từ PDF', '', ...citations);
+  }
   return `${lines.join('\n').trimEnd()}\n`;
 }

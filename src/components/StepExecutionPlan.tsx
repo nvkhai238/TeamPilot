@@ -1,8 +1,9 @@
 import { AlertTriangle, ArrowRight, CheckCircle2, Info, Loader2, RefreshCw } from 'lucide-react';
+import { TaskEditor } from './TaskEditor.tsx';
 import { AiFeedback } from './AiFeedback.tsx';
 import { MemberWorkloadCard } from './MemberWorkloadCard.tsx';
 import { StepHeader } from './StepHeader.tsx';
-import type { AiTrace, ExecutionTask, TeamMember } from '../types/teampilot.ts';
+import type { AiTrace, ExecutionTask, RubricCriterion, TeamMember } from '../types/teampilot.ts';
 import {
   computeMemberWorkloads,
   evaluateBackupAssignmentWarning,
@@ -13,6 +14,7 @@ interface StepExecutionPlanProps {
   tasks: ExecutionTask[];
   members: TeamMember[];
   planningDays: number;
+  rubric: RubricCriterion[];
   planSource: 'ai' | 'demo' | null;
   isGeneratingAi: boolean;
   aiError: string | null;
@@ -28,6 +30,7 @@ export function StepExecutionPlan({
   tasks,
   members,
   planningDays,
+  rubric,
   planSource,
   isGeneratingAi,
   aiError,
@@ -38,6 +41,7 @@ export function StepExecutionPlan({
   onNextStep,
   onEditTeam,
 }: StepExecutionPlanProps) {
+  const hasCapacity = members.some((member) => member.availableHoursPerDay > 0);
   const workloads = computeMemberWorkloads(tasks, members, planningDays);
   const sortedTasks = [...tasks].sort(
     (a, b) => (b.linkedRubricWeight || 0) - (a.linkedRubricWeight || 0)
@@ -71,7 +75,7 @@ export function StepExecutionPlan({
         trace={trace}
         description={planSource === 'ai' ? 'Kế hoạch từ AI · Ưu tiên theo trọng số rubric' : planSource === 'demo' ? 'Kế hoạch mẫu · Ưu tiên theo trọng số rubric' : undefined}
       >
-        {members.length > 0 ? (
+        {hasCapacity ? (
           <button type="button" onClick={onRegenerateWithAi} disabled={isGeneratingAi}
             className={tasks.length ? 'action-secondary' : 'action-primary'}>
             {isGeneratingAi ? <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden="true" /> : <RefreshCw className="size-4 shrink-0" aria-hidden="true" />}
@@ -87,6 +91,12 @@ export function StepExecutionPlan({
         )}
       </StepHeader>
 
+      {!hasCapacity && members.length > 0 && (
+        <p role="alert" className="text-sm text-amber-800 dark:text-amber-200">
+          Cả đội đang có 0 giờ rảnh. Hãy cập nhật giờ rảnh trong hồ sơ đội để lập kế hoạch.
+        </p>
+      )}
+
       <AiFeedback
         status={isGeneratingAi
           ? 'AI đang xếp thứ tự công việc và đề xuất người phụ trách.'
@@ -97,7 +107,7 @@ export function StepExecutionPlan({
         onFallbackToDemo={onFallbackToDemo}
       />
 
-      {!isGeneratingAi && !tasks.length && (
+      {!isGeneratingAi && !tasks.length && (hasCapacity || !members.length) && (
         <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5">
           <h2 className="text-base font-semibold">Chưa có công việc</h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
@@ -216,6 +226,10 @@ export function StepExecutionPlan({
                     </div>
                   </div>
 
+                  {!isGeneratingAi && (
+                    <TaskEditor task={task} tasks={tasks} rubric={rubric} onSave={onChangeTasks} />
+                  )}
+
                   {hasWarning && (
                     <div
                       role="alert"
@@ -280,7 +294,7 @@ export function StepExecutionPlan({
                       {task.dependencies.length > 0 && (
                         <div className="pt-1 text-xs text-slate-500 dark:text-slate-400">
                           Phụ thuộc task:{' '}
-                          <span className="font-mono text-slate-700 dark:text-slate-300">{task.dependencies.join(', ')}</span>
+                          <span className="font-mono text-slate-700 dark:text-slate-300">{task.dependencies.map((id) => tasks.find((item) => item.id === id)?.title ?? id).join(', ')}</span>
                         </div>
                       )}
                     </div>

@@ -75,7 +75,7 @@ export function MemberCvImport({ id, member, knownSkills, onApply }: MemberCvImp
           className="block w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
         />
         <p id={`${textId}-privacy`} className="text-xs text-slate-600 dark:text-slate-400">
-          Nội dung chỉ được gửi để phân tích, không lưu trên máy chủ
+          Chỉ dán CV giả lập. Nội dung được gửi đến dịch vụ AI để phân tích.
         </p>
         <button type="submit" disabled={isLoading || !text.trim()} className="action-secondary">
           {isLoading ? 'Đang phân tích…' : 'Phân tích CV'}

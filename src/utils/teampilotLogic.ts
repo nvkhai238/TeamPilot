@@ -91,7 +91,7 @@ export function summarizeSkillGapRisk(gaps: SkillGapEntry[], requiredSkills: Req
     .filter(({ id }) => atRiskIds.has(id))
     .flatMap((skill) => getLinkedRubric(skill.linkedRubricIds, skill.linkedRubricNames, rubric).map(({ id }) => id)));
   const criteria = rubric.filter(({ id }) => criteriaIds.has(id));
-  return { topGaps, criteria, totalPoints: criteria.reduce((sum, { weight }) => sum + weight, 0) };
+  return { topGaps, criteria, totalPoints: totalRubricWeight(criteria) };
 }
 
 /**
@@ -130,7 +130,7 @@ export function computeSkillGapMatrix(
     const linkedRubricNames = linkedCriteria.map((criterion) => criterion.name);
     const rubricPointsAtRisk = status === 'Đủ'
       ? 0
-      : linkedCriteria.reduce((points, criterion) => points + criterion.weight, 0);
+      : totalRubricWeight(linkedCriteria);
 
     let explanation = '';
     let suggestedAction = '';
@@ -197,7 +197,7 @@ export function reconcileTaskAssignments(tasks: ExecutionTask[], members: TeamMe
 }
 
 export function computeMemberWorkloads(
-  tasks: ExecutionTask[],
+  tasks: Pick<ExecutionTask, 'assigneeId' | 'effortHours'>[],
   members: TeamMember[],
   planningDays = 2
 ): MemberWorkloadSummary[] {
@@ -365,7 +365,7 @@ export function buildSubmissionChecklistFromAnalysis(
   existing: SubmissionItem[] = [],
   previousDeliverables: CompetitionAnalysis['deliverables'] = []
 ): SubmissionItem[] {
-  return analysis.deliverables.map((deliverable, index) => {
+  const items = analysis.deliverables.map<SubmissionItem>((deliverable, index) => {
     const id = `sub-${deliverable.id || index + 1}`;
     const prior = existing.find((item) => item.id === id);
     const previous = previousDeliverables.find((item) => item.id === deliverable.id);
@@ -390,6 +390,30 @@ export function buildSubmissionChecklistFromAnalysis(
         : 'Cần thành viên tự kiểm tra và xác nhận trước khi nộp.',
     };
   });
+
+  // Keep submission instructions separate from the files the team must produce.
+  const seen = new Set(items.map((item) => normalizeSkillName(item.requirement)));
+  const submissionRule = /\b(nop|gui bai|dat ten (tep|file)|dong goi|drive|thu muc|chia se (tep|file|link|lien ket)|quyen xem|quyen truy cap|an danh|bieu mau|form|submit|submission|upload|folder|sharing|viewer|anyone with the link)\b/;
+  const optionalRule = /\b(khong bat buoc|tuy chon|optional|not required)\b/;
+  for (const rule of analysis.rules) {
+    const key = normalizeSkillName(rule);
+    if (!submissionRule.test(key) || seen.has(key)) continue;
+    seen.add(key);
+    const prior = existing.find((item) => item.id.startsWith('rule-') && item.requirement === rule);
+    const index = items.length;
+    items.push({
+      id: 'rule-' + index,
+      deliverableTitle: 'Quy định nộp bài',
+      requirement: rule,
+      optional: optionalRule.test(key),
+      status: prior?.status ?? 'Not verified',
+      evidenceUrlOrNote: prior?.evidenceUrlOrNote ?? '',
+      ownerMemberId: prior
+        ? members.find((member) => member.id === prior.ownerMemberId)?.id ?? ''
+        : members[index % Math.max(1, members.length)]?.id ?? '',
+    });
+  }
+  return items;
 }
 
 const vietnamDeadlineFormat = new Intl.DateTimeFormat('en-GB', {
@@ -439,6 +463,28 @@ export function isDeadlineConflict({ field }: BriefConflict): boolean {
   return /\b(?:deadline|han chot|han nop|thoi han|gio nop|moc nop|moc thoi gian)\b/.test(normalizeSkillName(field));
 }
 
+export function totalRubricWeight(rubric: RubricCriterion[]): number {
+  const total = rubric.reduce((sum, item) => sum + item.weight, 0);
+  return Number(total.toFixed(10));
+}
+
+// Only infer units at import time. Edits in the percentage field are already percentages.
+export function normalizeRubricWeights(rubric: RubricCriterion[]): RubricCriterion[] {
+  const quotedWeights = rubric.map(({ sourceQuote }) => {
+    const matches = sourceQuote?.match(/\d+(?:[.,]\d+)?\s*%/g);
+    return matches?.length === 1 ? Number.parseFloat(matches[0].replace(',', '.')) : undefined;
+  });
+  const fractionalScale = totalRubricWeight(rubric) === 1 &&
+    rubric.filter(({ weight }) => weight > 0).length > 1 &&
+    !rubric.some(({ weight }, index) => weight > 0 && quotedWeights[index] === weight);
+
+  return rubric.map((item, index) => {
+    if (item.weight <= 0 || item.weight > 1) return item;
+    const percent = Number((item.weight * 100).toFixed(10));
+    return fractionalScale || quotedWeights[index] === percent ? { ...item, weight: percent } : item;
+  });
+}
+
 export function validateBriefAnalysisPayload(raw: unknown): CompetitionAnalysis | null {
   if (!isBriefDraft(raw) || !isText(raw.competitionName) || !Number.isInteger(raw.planningDays) ||
     !raw.objectives.every(isText) || !raw.rules.every(isText) ||
@@ -477,6 +523,7 @@ export function validateBriefAnalysisPayload(raw: unknown): CompetitionAnalysis 
   return {
     ...raw,
     competitionName: raw.competitionName.trim(),
+    rubric: normalizeRubricWeights(raw.rubric),
     deadlines: equivalentDeadlines
       ? raw.deadlines.map((deadline) => deadline.isConflict ? { ...deadline, isConflict: false } : deadline)
       : raw.deadlines,
@@ -487,10 +534,25 @@ export function validateBriefAnalysisPayload(raw: unknown): CompetitionAnalysis 
   };
 }
 
+export function hasValidDependencies(tasks: { id: string; dependencies?: string[] }[]): boolean {
+  // Resolve prerequisites in any payload order. If no task can be resolved, a
+  // prerequisite is missing or the remaining tasks depend on one another.
+  const resolved = new Set<string>();
+  while (resolved.size < tasks.length) {
+    const previousSize = resolved.size;
+    for (const { id, dependencies = [] } of tasks) {
+      if (dependencies.every((dependency) => resolved.has(dependency))) resolved.add(id);
+    }
+    if (previousSize === resolved.size) return false;
+  }
+  return true;
+}
+
 export function validateExecutionPlanPayload(
   raw: unknown,
   members: TeamMember[],
-  rubric: RubricCriterion[]
+  rubric: RubricCriterion[],
+  planningDays = 2
 ): ExecutionTask[] | null {
   if (!isRecord(raw) || !isUniqueRows(raw.tasks, isTaskDraft) || !raw.tasks.length) return null;
 
@@ -501,16 +563,8 @@ export function validateExecutionPlanPayload(
       ? backupAssigneeId === '' || backupAssigneeId === assigneeId
       : memberIds.has(backupAssigneeId) && backupAssigneeId !== assigneeId))) return null;
 
-  // Resolve prerequisites in any payload order. If no task can be resolved, a
-  // prerequisite is missing or the remaining tasks depend on one another.
-  const resolved = new Set<string>();
-  while (resolved.size < tasks.length) {
-    const previousSize = resolved.size;
-    for (const { id, dependencies = [] } of tasks) {
-      if (dependencies.every((dependency) => resolved.has(dependency))) resolved.add(id);
-    }
-    if (previousSize === resolved.size) return null;
-  }
+  if (!hasValidDependencies(tasks)) return null;
+  if (computeMemberWorkloads(tasks, members, planningDays).some((member) => member.isOverloaded)) return null;
 
   return tasks.map((task) => {
     const ids = task.linkedRubricId ? [task.linkedRubricId] : [];

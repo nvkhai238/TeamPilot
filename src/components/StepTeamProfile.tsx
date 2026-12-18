@@ -165,6 +165,18 @@ export function StepTeamProfile({
                 </button>
               </div>
 
+              <label className="block text-xs text-slate-500 dark:text-slate-400">
+                Mục tiêu cá nhân
+                <input
+                  type="text"
+                  maxLength={300}
+                  placeholder="Ví dụ: Tập trình bày demo trước ban giám khảo"
+                  value={member.goal ?? ''}
+                  onChange={(event) => updateMemberField(member.id, { goal: event.target.value })}
+                  className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                />
+              </label>
+
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/60">
                 <label htmlFor={`hours-${member.id}`} className="font-medium text-slate-700 dark:text-slate-300">
                   Số giờ rảnh mỗi ngày

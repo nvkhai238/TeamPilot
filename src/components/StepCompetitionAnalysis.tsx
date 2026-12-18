@@ -1,24 +1,35 @@
 import { AlertTriangle, ArrowRight, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import { StepHeader } from './StepHeader.tsx';
 import type { AiTrace, CompetitionAnalysis } from '../types/teampilot.ts';
-import { getLinkedRubric } from '../utils/teampilotLogic.ts';
+import { getLinkedRubric, totalRubricWeight } from '../utils/teampilotLogic.ts';
 
 const FIELD_CLASS = 'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100';
 const ADD_CLASS = 'inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800';
 const REMOVE_CLASS = 'shrink-0 self-start rounded p-2 text-slate-600 hover:text-red-700 dark:text-slate-400 dark:hover:text-red-400';
 
-function TextFindings({ name, values, quotes, onChange }: {
+function SourceEvidence({ quote, page }: { quote?: string; page?: number | null }) {
+  if (!quote) return null;
+  return (
+    <p className="source-evidence">
+      Nguồn: {quote}
+      {page != null && <small className="whitespace-nowrap font-medium"> tr. {page}</small>}
+    </p>
+  );
+}
+
+function TextFindings({ name, values, quotes, pages, onChange }: {
   name: string;
   values: string[];
   quotes?: string[];
-  onChange: (values: string[], quotes: string[]) => void;
+  pages?: (number | null)[];
+  onChange: (values: string[], quotes: string[], pages?: (number | null)[]) => void;
 }) {
   const sources = values.map((_, index) => quotes?.[index] ?? '');
   return (
     <section className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">{name}</h2>
-        <button type="button" className={ADD_CLASS} onClick={() => onChange([...values, ''], [...sources, ''])}>
+        <button type="button" className={ADD_CLASS} onClick={() => onChange([...values, ''], [...sources, ''], pages && [...pages, null])}>
           <Plus className="h-3.5 w-3.5" /> Thêm {name.toLowerCase()}
         </button>
       </div>
@@ -31,15 +42,19 @@ function TextFindings({ name, values, quotes, onChange }: {
               aria-label={`${name} ${index + 1}`}
               className={FIELD_CLASS}
               value={value}
-              onChange={(event) => onChange(values.map((item, i) => i === index ? event.target.value : item), sources)}
+              onChange={(event) => onChange(values.map((item, i) => i === index ? event.target.value : item), sources, pages)}
             />
-            {sources[index] && <p className="source-evidence">Nguồn: {sources[index]}</p>}
+            <SourceEvidence quote={sources[index]} page={pages?.[index]} />
           </div>
           <button
             type="button"
             className={REMOVE_CLASS}
             aria-label={`Xóa ${name.toLowerCase()} ${index + 1}`}
-            onClick={() => onChange(values.filter((_, i) => i !== index), sources.filter((_, i) => i !== index))}
+            onClick={() => onChange(
+              values.filter((_, i) => i !== index),
+              sources.filter((_, i) => i !== index),
+              pages?.filter((_, i) => i !== index),
+            )}
           >
             <Trash2 className="h-4 w-4" />
           </button>
@@ -64,7 +79,7 @@ export function StepCompetitionAnalysis({
   onConfirmConflict,
   onNextStep,
 }: StepCompetitionAnalysisProps) {
-  const totalWeight = analysis.rubric.reduce((sum, r) => sum + (Number(r.weight) || 0), 0);
+  const totalWeight = totalRubricWeight(analysis.rubric);
   const unconfirmedConflicts = analysis.conflicts.filter((c) => !c.confirmed);
 
   const updateRubric = (
@@ -268,7 +283,7 @@ export function StepCompetitionAnalysis({
               </label>
               <label className="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
                 <span>Trọng số (%)</span>
-                <input type="number" min={0} max={100} aria-label={`Trọng số ${item.name}`}
+                <input type="number" min={0} max={100} step="any" aria-label={`Trọng số ${item.name}`}
                   className={`${FIELD_CLASS} font-mono tabular-nums`} value={item.weight}
                   onChange={(e) => updateRubric(idx, { weight: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })} />
               </label>
@@ -278,7 +293,7 @@ export function StepCompetitionAnalysis({
                   <textarea rows={2} aria-label={`Mô tả ${item.name}`} className={FIELD_CLASS}
                     value={item.description} onChange={(e) => updateRubric(idx, { description: e.target.value })} />
                 </label>
-                {item.sourceQuote && <p className="source-evidence">Nguồn: {item.sourceQuote}</p>}
+                <SourceEvidence quote={item.sourceQuote} page={item.sourcePage} />
               </div>
               <button type="button" onClick={() => removeRubricCriterion(idx)}
                 aria-label={`Xóa tiêu chí ${item.name}`} className={`row-start-1 mt-4 ${REMOVE_CLASS} md:row-start-auto`}>
@@ -385,9 +400,7 @@ export function StepCompetitionAnalysis({
                   onChange={(e) => updateDeliverable(idx, { requirement: e.target.value })}
                   className={FIELD_CLASS}
                 />
-                {d.sourceQuote && (
-                  <div className="source-evidence">Nguồn: {d.sourceQuote}</div>
-                )}
+                <SourceEvidence quote={d.sourceQuote} page={d.sourcePage} />
               </div>
             ))}
           </div>
@@ -464,7 +477,7 @@ export function StepCompetitionAnalysis({
                       ))}
                     </fieldset>
                   )}
-                  {sk.sourceQuote && <p className="source-evidence">Nguồn: {sk.sourceQuote}</p>}
+                  <SourceEvidence quote={sk.sourceQuote} page={sk.sourcePage} />
                 </div>
               );
             })}
@@ -474,10 +487,12 @@ export function StepCompetitionAnalysis({
 
       <section className="grid gap-6 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5 lg:grid-cols-2">
         <div className="space-y-5">
-          <TextFindings name="Mục tiêu" values={analysis.objectives} quotes={analysis.objectiveSourceQuotes}
-            onChange={(objectives, objectiveSourceQuotes) => onChangeAnalysis({ ...analysis, objectives, objectiveSourceQuotes })} />
-          <TextFindings name="Quy định" values={analysis.rules} quotes={analysis.ruleSourceQuotes}
-            onChange={(rules, ruleSourceQuotes) => onChangeAnalysis({ ...analysis, rules, ruleSourceQuotes })} />
+          <TextFindings name="Mục tiêu" values={analysis.objectives} quotes={analysis.objectiveSourceQuotes} pages={analysis.objectiveSourcePages}
+            onChange={(objectives, objectiveSourceQuotes, objectiveSourcePages) =>
+              onChangeAnalysis({ ...analysis, objectives, objectiveSourceQuotes, objectiveSourcePages })} />
+          <TextFindings name="Quy định" values={analysis.rules} quotes={analysis.ruleSourceQuotes} pages={analysis.ruleSourcePages}
+            onChange={(rules, ruleSourceQuotes, ruleSourcePages) =>
+              onChangeAnalysis({ ...analysis, rules, ruleSourceQuotes, ruleSourcePages })} />
         </div>
 
         <div className="space-y-3">
@@ -516,7 +531,7 @@ export function StepCompetitionAnalysis({
                     placeholder="Nguồn thời hạn" value={dl.source}
                     onChange={(event) => updateDeadline(dl.id, { source: event.target.value })} />
                 </div>
-                {dl.sourceQuote && <p className="source-evidence">Nguồn: {dl.sourceQuote}</p>}
+                <SourceEvidence quote={dl.sourceQuote} page={dl.sourcePage} />
               </div>
             ))}
           </div>

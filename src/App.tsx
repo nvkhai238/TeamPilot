@@ -9,7 +9,7 @@ import { StepKanban } from './components/StepKanban.tsx';
 import { StepSkillGap } from './components/StepSkillGap.tsx';
 import { StepSubmissionGuardian } from './components/StepSubmissionGuardian.tsx';
 import { StepTeamProfile } from './components/StepTeamProfile.tsx';
-import { createDemoState, createEmptyState, restoreWorkspace, serializeWorkspace, updateWorkspaceAnalysis } from './utils/workspaceState.ts';
+import { createDemoState, createEmptyState, restoreWorkspace, serializeWorkspace, updateWorkspaceAnalysis, updateWorkspaceMembers } from './utils/workspaceState.ts';
 import { buildWorkspaceMarkdown } from './utils/workspaceMarkdown.ts';
 import { fetchAiResult, type AiAction, type AiResults } from './utils/aiRequest.ts';
 import type {
@@ -24,7 +24,6 @@ import type {
 import {
   buildSubmissionChecklistFromAnalysis,
   computeSkillGapMatrix,
-  reconcileTaskAssignments,
 } from './utils/teampilotLogic.ts';
 
 const STORAGE_KEY = 'hustly_teampilot_workspace_v1';
@@ -198,6 +197,7 @@ export default function App() {
         skillGapSource: 'computed',
         tasks: [],
         planSource: null,
+        planNeedsReview: false,
         aiTraces: { analysis: trace },
         submissionChecklist: buildSubmissionChecklistFromAnalysis(analyzed, starterMembers),
         internalDeadline: analyzed.suggestedInternalDeadline,
@@ -228,21 +228,7 @@ export default function App() {
     cancelAiRequest();
     setSkillGapError(null);
     setPlanError(null);
-    setState((prev) => {
-      if (!prev.analysis) return prev;
-      return {
-        ...prev,
-        members: updatedMembers,
-        skillGaps: computeSkillGapMatrix(prev.analysis.requiredSkills, updatedMembers, prev.analysis.rubric),
-        skillGapSource: 'computed',
-        aiTraces: { ...prev.aiTraces, skillGaps: undefined },
-        tasks: reconcileTaskAssignments(prev.tasks, updatedMembers),
-        submissionChecklist: prev.submissionChecklist.map((item) => ({
-          ...item,
-          ownerMemberId: updatedMembers.find((member) => member.id === item.ownerMemberId)?.id ?? '',
-        })),
-      };
-    });
+    setState((prev) => updateWorkspaceMembers(prev, updatedMembers));
   };
 
   const handleRefreshSkillGapWithAi = () => {
@@ -256,13 +242,14 @@ export default function App() {
   };
 
   const handleGeneratePlanWithAi = () => {
-    if (!state.analysis || !state.members.length) return;
+    if (!state.analysis || !state.members.some((member) => member.availableHoursPerDay > 0)) return;
+    if (state.tasks.length && !window.confirm('Tạo lại kế hoạch sẽ thay toàn bộ công việc, chỉnh sửa và tiến độ Kanban hiện tại khi AI trả kết quả thành công. Tiếp tục?')) return;
     void runAiRequest('execution-plan', {
       analysis: { ...state.analysis, suggestedInternalDeadline: state.internalDeadline },
       members: state.members,
       skillGaps: state.skillGaps,
     }, 'tasks', setPlanError, (tasks, trace) => {
-      setState((prev) => ({ ...prev, tasks, planSource: 'ai', aiTraces: { ...prev.aiTraces, tasks: trace } }));
+      setState((prev) => ({ ...prev, tasks, planSource: 'ai', planNeedsReview: false, aiTraces: { ...prev.aiTraces, tasks: trace } }));
     });
   };
 
@@ -352,6 +339,20 @@ export default function App() {
         </header>
 
         <main ref={mainRef} className="mx-auto w-full max-w-7xl flex-1 p-4 wrap-anywhere sm:p-6 lg:p-8">
+          {state.planNeedsReview && state.tasks.length > 0 && ['team', 'skillgap', 'plan', 'kanban'].includes(state.activeStep) && (
+            <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+              <span>Hồ sơ đội đã thay đổi. Hãy rà soát phân công hiện tại hoặc tạo lại kế hoạch bằng AI.</span>
+              {state.activeStep === 'plan' ? (
+                <button type="button" className="action-secondary" onClick={() => setState((prev) => ({ ...prev, planNeedsReview: false }))}>
+                  Đã rà soát phân công
+                </button>
+              ) : (
+                <button type="button" className="action-secondary" onClick={() => selectStep('plan')}>
+                  Rà soát phân công
+                </button>
+              )}
+            </div>
+          )}
           {state.activeStep === 'import' && (
             <StepImportBrief
               key={importVersion}
@@ -418,6 +419,7 @@ export default function App() {
               tasks={state.tasks}
               members={state.members}
               planningDays={state.analysis.planningDays}
+              rubric={state.analysis.rubric}
               planSource={state.planSource}
               isGeneratingAi={pendingAction === 'execution-plan'}
               aiError={planError}

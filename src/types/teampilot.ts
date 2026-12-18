@@ -14,6 +14,7 @@ export interface RubricCriterion {
   weight: number;
   description: string;
   sourceQuote?: string;
+  sourcePage?: number;
 }
 
 export interface DeliverableItem {
@@ -22,6 +23,7 @@ export interface DeliverableItem {
   requirement: string;
   optional?: boolean;
   sourceQuote?: string;
+  sourcePage?: number;
 }
 
 export interface DeadlineItem {
@@ -30,6 +32,7 @@ export interface DeadlineItem {
   datetime: string;
   source: string;
   sourceQuote?: string;
+  sourcePage?: number;
   isConflict?: boolean;
 }
 
@@ -41,6 +44,7 @@ export interface RequiredSkill {
   linkedRubricNames: string[];
   importance: string;
   sourceQuote?: string;
+  sourcePage?: number;
 }
 
 export interface BriefConflict {
@@ -59,9 +63,11 @@ export interface CompetitionAnalysis {
   track: string;
   objectives: string[];
   objectiveSourceQuotes?: string[];
+  objectiveSourcePages?: (number | null)[];
   deliverables: DeliverableItem[];
   rules: string[];
   ruleSourceQuotes?: string[];
+  ruleSourcePages?: (number | null)[];
   rubric: RubricCriterion[];
   deadlines: DeadlineItem[];
   requiredSkills: RequiredSkill[];
@@ -92,6 +98,7 @@ export interface TeamMember {
   id: string;
   name: string;
   preferredRole: string;
+  goal?: string;
   availableHoursPerDay: number;
   skills: MemberSkill[];
   isSynthetic?: boolean;
@@ -219,6 +226,7 @@ export interface TeamPilotWorkspaceState {
   skillGapSource: 'ai' | 'demo' | 'computed' | null;
   tasks: ExecutionTask[];
   planSource: 'ai' | 'demo' | null;
+  planNeedsReview: boolean;
   aiTraces: Partial<Record<'analysis' | 'skillGaps' | 'tasks', AiTrace>>;
   submissionChecklist: SubmissionItem[];
   internalDeadline: string;

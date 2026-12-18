@@ -7,6 +7,12 @@ import type {
 } from '../types/teampilot.ts';
 import { buildSubmissionChecklistFromAnalysis, computeSkillGapMatrix } from '../utils/teampilotLogic.ts';
 
+const submissionRules = [
+  'Thư mục Drive Next404_HACK@HUSTLY_2026 chỉ chứa FounderMemo.pdf và Video.mp4.',
+  'Chia sẻ thư mục ở chế độ bất kỳ ai có liên kết đều có quyền xem. Kiểm tra cả hai tệp ở cửa sổ ẩn danh.',
+  'Nộp liên kết thư mục qua form Hustlyspace và lưu xác nhận nộp bài.',
+];
+
 export const DEMO_BRIEF_TEXT = `CUỘC THI HACK@HUSTLY 2026 — HƯỚNG ENHANCE (HUSTLYSPACE)
 Mục tiêu: Xây dựng sản phẩm giải quyết một vấn đề thực tế cho sinh viên/người tham gia cuộc thi trên hệ sinh thái Hustlyspace. Đội Next404 chọn hướng Enhance: hỗ trợ giai đoạn SAU khi đội đã lập xong nhóm.
 
@@ -19,9 +25,12 @@ Phạm vi demo Next404:
 
 Yêu cầu sản phẩm nộp bài (Deliverables):
 1. Public prototype: Ứng dụng web truy cập công khai, hoạt động ổn định tối thiểu đến hết ngày 20/12/2026.
-2. Founder Memo: Tối đa 1 trang A4 (trình bày vấn đề, giải pháp, điểm khác biệt và lộ trình).
+2. Founder Memo: Tối đa 1 trang A4 (trả lời 5 câu hỏi về vấn đề, người dùng, giải pháp, AI và kế hoạch 6 tháng, kèm ảnh minh chứng đã che thông tin cá nhân và link prototype).
 3. Video demo: Thời lượng tối đa 3 phút (quay luồng sử dụng thực tế và pitch ngắn gọn).
 4. Public Git repo: Không bắt buộc (tùy chọn bổ sung).
+
+Quy định nộp bài:
+- ${submissionRules.join('\n- ')}
 
 Tiêu chí chấm điểm (Rubric - Tổng 100 điểm):
 - Feasibility (Tính khả thi kỹ thuật & triển khai): 25%
@@ -32,7 +41,7 @@ Tiêu chí chấm điểm (Rubric - Tổng 100 điểm):
 - Prototype & AI (Chất lượng prototype & ứng dụng AI hợp lý): 10%
 
 Lưu ý thời hạn nộp bài (Phát hiện xung đột giữa hai tài liệu):
-- Trong Booklet cuộc thi (trang 6): Hạn chót nộp toàn bộ bài thi là 19/12/2026 lúc 23:59.
+- Trong Booklet cuộc thi: Hạn chót nộp toàn bộ bài thi là 19/12/2026 lúc 23:59.
 - Trên Dashboard nộp bài Hustly: Đồng hồ đếm ngược khóa cổng nộp bài lúc 19/12/2026 lúc 21:00.`;
 
 export const DEMO_ANALYSIS: CompetitionAnalysis = {
@@ -54,39 +63,41 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
       title: 'Public Prototype hoạt động đến 20/12',
       requirement: 'Đường dẫn công khai truy cập được ở chế độ ẩn danh, chạy ổn định tới hết 20/12/2026.',
       optional: false,
-      sourceQuote: 'Booklet tr.4: "Public prototype truy cập ổn định tối thiểu đến hết ngày 20/12/2026."',
+      sourceQuote: 'Public prototype: Ứng dụng web truy cập công khai, hoạt động ổn định tối thiểu đến hết ngày 20/12/2026.',
     },
     {
       id: 'deliv-2',
       title: 'Founder Memo (tối đa 1 trang A4)',
-      requirement: 'Tóm tắt vấn đề, người dùng, lý do chọn hướng Enhance, kiến trúc và giới hạn hiện tại trong đúng 1 trang A4.',
+      requirement: 'Trả lời 5 câu hỏi về vấn đề, người dùng, giải pháp, AI và kế hoạch 6 tháng trong tối đa 1 trang A4, kèm ảnh đã che thông tin cá nhân và link prototype.',
       optional: false,
-      sourceQuote: 'Booklet tr.4: "Founder Memo: Tối đa 1 trang A4."',
+      sourceQuote: 'Founder Memo: Tối đa 1 trang A4 (trả lời 5 câu hỏi về vấn đề, người dùng, giải pháp, AI và kế hoạch 6 tháng, kèm ảnh minh chứng đã che thông tin cá nhân và link prototype).',
     },
     {
       id: 'deliv-3',
       title: 'Video Demo & Pitch (tối đa 3 phút)',
       requirement: 'Quay luồng sử dụng thực tế end-to-end kèm thuyết minh rõ ràng, tổng thời lượng <= 3:00.',
       optional: false,
-      sourceQuote: 'Booklet tr.5: "Video demo: Thời lượng tối đa 3 phút."',
+      sourceQuote: 'Video demo: Thời lượng tối đa 3 phút (quay luồng sử dụng thực tế và pitch ngắn gọn).',
     },
     {
       id: 'deliv-4',
       title: 'Public Repository (Tùy chọn)',
       requirement: 'Kho mã nguồn công khai kèm README hướng dẫn chạy và danh sách biến môi trường mẫu.',
       optional: true,
-      sourceQuote: 'Booklet tr.5: "Public Git repo: Không bắt buộc (tùy chọn bổ sung)."',
+      sourceQuote: 'Public Git repo: Không bắt buộc (tùy chọn bổ sung).',
     },
   ],
   rules: [
     'Không thu thập dữ liệu cá nhân thật của thí sinh trong bản demo công khai.',
     'Mọi API key hoặc bí mật dịch vụ phải giữ ở phía máy chủ, không lộ ra trình duyệt.',
     'Không tự bịa số liệu phỏng vấn, mức độ sẵn sàng chi trả hay cam kết người dùng giả.',
+    ...submissionRules,
   ],
   ruleSourceQuotes: [
     'Không thu thập dữ liệu cá nhân thật.',
     'Giữ khóa dịch vụ ở máy chủ.',
     'Không bịa số liệu phỏng vấn hay cam kết từ người dùng.',
+    ...submissionRules,
   ],
   rubric: [
     {
@@ -94,42 +105,42 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
       name: 'Feasibility',
       weight: 25,
       description: 'Tính khả thi triển khai thực tế, ổn định kỹ thuật và phạm vi hợp lý trong hackathon.',
-      sourceQuote: 'Rubric chính thức: Feasibility — 25 điểm.',
+      sourceQuote: 'Feasibility (Tính khả thi kỹ thuật & triển khai): 25%',
     },
     {
       id: 'rubric-insight',
       name: 'User insight',
       weight: 20,
       description: 'Hiểu đúng nỗi đau của đội thi sinh viên sau khi vừa ghép nhóm xong.',
-      sourceQuote: 'Rubric chính thức: User insight — 20 điểm.',
+      sourceQuote: 'User insight (Thấu hiểu người dùng mục tiêu): 20%',
     },
     {
       id: 'rubric-vision',
       name: 'Product vision',
       weight: 20,
       description: 'Tầm nhìn sản phẩm rõ ràng, vòng lặp khép kín quay lại Hustly Team Matching khi thiếu kỹ năng.',
-      sourceQuote: 'Rubric chính thức: Product vision — 20 điểm.',
+      sourceQuote: 'Product vision (Tầm nhìn & định hướng sản phẩm): 20%',
     },
     {
       id: 'rubric-creativity',
       name: 'Creativity',
       weight: 15,
       description: 'Cách tiếp cận mới mẻ: ma trận Skill Gap gắn rubric và phân công có giải thích.',
-      sourceQuote: 'Rubric chính thức: Creativity — 15 điểm.',
+      sourceQuote: 'Creativity (Tính sáng tạo & khác biệt): 15%',
     },
     {
       id: 'rubric-understanding',
       name: 'Product understanding',
       weight: 10,
       description: 'Bám sát bối cảnh Hustlyspace và phân biệt rõ vai trò sau Team Matching.',
-      sourceQuote: 'Rubric chính thức: Product understanding — 10 điểm.',
+      sourceQuote: 'Product understanding (Hiểu sâu bối cảnh Hustlyspace): 10%',
     },
     {
       id: 'rubric-ai',
       name: 'Prototype & AI',
       weight: 10,
       description: 'Prototype chạy thật mượt mà, AI dùng đúng chỗ với JSON kiểm chứng được.',
-      sourceQuote: 'Rubric chính thức: Prototype & AI — 10 điểm.',
+      sourceQuote: 'Prototype & AI (Chất lượng prototype & ứng dụng AI hợp lý): 10%',
     },
   ],
   deadlines: [
@@ -138,23 +149,23 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
       label: 'Cổng nộp bài Dashboard Hustly (Mốc sớm hơn)',
       datetime: '19/12/2026 21:00',
       source: 'Dashboard nộp bài Hustlyspace',
-      sourceQuote: 'Đồng hồ đếm ngược khóa cổng nộp bài lúc 19/12/2026 lúc 21:00.',
+      sourceQuote: 'Trên Dashboard nộp bài Hustly: Đồng hồ đếm ngược khóa cổng nộp bài lúc 19/12/2026 lúc 21:00.',
       isConflict: true,
     },
     {
       id: 'dl-booklet',
       label: 'Hạn nộp trong Booklet cuộc thi',
       datetime: '19/12/2026 23:59',
-      source: 'Booklet chính thức (Trang 6)',
-      sourceQuote: 'Hạn chót nộp toàn bộ bài thi là 19/12/2026 lúc 23:59.',
+      source: 'Booklet cuộc thi',
+      sourceQuote: 'Trong Booklet cuộc thi: Hạn chót nộp toàn bộ bài thi là 19/12/2026 lúc 23:59.',
       isConflict: true,
     },
     {
       id: 'dl-uptime',
       label: 'Duy trì link Prototype công khai',
       datetime: '20/12/2026 23:59',
-      source: 'Booklet chính thức (Trang 4)',
-      sourceQuote: 'Ứng dụng web truy cập công khai, hoạt động ổn định tối thiểu đến hết ngày 20/12/2026.',
+      source: 'Đề mẫu HACK@HUSTLY',
+      sourceQuote: 'Public prototype: Ứng dụng web truy cập công khai, hoạt động ổn định tối thiểu đến hết ngày 20/12/2026.',
       isConflict: false,
     },
   ],
@@ -166,7 +177,7 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
       linkedRubricIds: ['rubric-feasibility', 'rubric-ai'],
       linkedRubricNames: ['Feasibility', 'Prototype & AI'],
       importance: 'Cần triển khai backend proxy gọi Gemini có kiểm tra JSON và xử lý lỗi tin cậy.',
-      sourceQuote: 'Yêu cầu Prototype & AI (10%) + Feasibility (25%).',
+      sourceQuote: 'Prototype & AI (Chất lượng prototype & ứng dụng AI hợp lý): 10%',
     },
     {
       id: 'req-frontend',
@@ -175,7 +186,7 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
       linkedRubricIds: ['rubric-feasibility', 'rubric-creativity'],
       linkedRubricNames: ['Feasibility', 'Creativity'],
       importance: 'Giao diện SaaS rõ luồng, heatmap trực quan và Kanban thao tác mượt.',
-      sourceQuote: 'Yêu cầu Public prototype hoạt động ổn định.',
+      sourceQuote: 'Public prototype: Ứng dụng web truy cập công khai, hoạt động ổn định tối thiểu đến hết ngày 20/12/2026.',
     },
     {
       id: 'req-product',
@@ -184,7 +195,7 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
       linkedRubricIds: ['rubric-insight', 'rubric-vision', 'rubric-understanding'],
       linkedRubricNames: ['User insight', 'Product vision', 'Product understanding'],
       importance: 'Định vị rõ giai đoạn hậu Team Matching và cấu trúc Founder Memo sắc nét.',
-      sourceQuote: 'Chiếm 50% tổng điểm (Insight 20 + Vision 20 + Understanding 10).',
+      sourceQuote: 'User insight (Thấu hiểu người dùng mục tiêu): 20%',
     },
     {
       id: 'req-memo',
@@ -193,7 +204,7 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
       linkedRubricIds: ['rubric-insight', 'rubric-understanding'],
       linkedRubricNames: ['User insight', 'Product understanding'],
       importance: 'Chắt lọc lập luận vừa khít 1 trang A4 thuyết phục Ban Giám Khảo.',
-      sourceQuote: 'Deliverable bắt buộc: Founder Memo tối đa 1 trang A4.',
+      sourceQuote: 'Founder Memo: Tối đa 1 trang A4 (trả lời 5 câu hỏi về vấn đề, người dùng, giải pháp, AI và kế hoạch 6 tháng, kèm ảnh minh chứng đã che thông tin cá nhân và link prototype).',
     },
     {
       id: 'req-video',
@@ -202,7 +213,7 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
       linkedRubricIds: ['rubric-vision', 'rubric-creativity'],
       linkedRubricNames: ['Product vision', 'Creativity'],
       importance: 'Quay và dựng video <= 3 phút mạch lạc, thể hiện trọn vẹn câu chuyện sản phẩm.',
-      sourceQuote: 'Deliverable bắt buộc: Video demo tối đa 3 phút.',
+      sourceQuote: 'Video demo: Thời lượng tối đa 3 phút (quay luồng sử dụng thực tế và pitch ngắn gọn).',
     },
     {
       id: 'req-qa',
@@ -211,7 +222,7 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
       linkedRubricIds: ['rubric-feasibility'],
       linkedRubricNames: ['Feasibility'],
       importance: 'Kiểm thử luồng ẩn danh, kiểm tra link công khai và rà soát checklist trước giờ G.',
-      sourceQuote: 'Yêu cầu link sống đến hết 20/12.',
+      sourceQuote: 'Public prototype: Ứng dụng web truy cập công khai, hoạt động ổn định tối thiểu đến hết ngày 20/12/2026.',
     },
   ],
   conflicts: [
@@ -220,7 +231,7 @@ export const DEMO_ANALYSIS: CompetitionAnalysis = {
       field: 'Hạn chót nộp bài ngày 19/12/2026',
       description:
         'Booklet ghi hạn nộp là 23:59 ngày 19/12, nhưng Dashboard nộp bài hiển thị khóa cổng lúc 21:00 cùng ngày (chênh lệch gần 3 tiếng).',
-      sourceA: 'Booklet trang 6: 19/12/2026 23:59',
+      sourceA: 'Booklet: 19/12/2026 23:59',
       sourceB: 'Dashboard Hustly: 19/12/2026 21:00',
       suggestedResolution:
         'Đối chiếu với Ban Tổ Chức và tạm dùng mốc sớm hơn. Dành thêm 3 giờ để đội kiểm tra link ở chế độ ẩn danh.',
@@ -237,6 +248,7 @@ export const DEMO_TEAM_MEMBERS: TeamMember[] = [
     id: 'mem-khoi',
     name: 'Minh Khôi (Giả lập)',
     preferredRole: 'Tech Lead & AI Backend',
+    goal: 'Triển khai bản demo AI ổn định.',
     availableHoursPerDay: 7,
     isSynthetic: true,
     skills: [
@@ -252,6 +264,7 @@ export const DEMO_TEAM_MEMBERS: TeamMember[] = [
     id: 'mem-vy',
     name: 'Thảo Vy (Giả lập)',
     preferredRole: 'Product & User Insight',
+    goal: 'Xác minh vấn đề và hoàn thành Founder Memo.',
     availableHoursPerDay: 6,
     isSynthetic: true,
     skills: [
@@ -267,6 +280,7 @@ export const DEMO_TEAM_MEMBERS: TeamMember[] = [
     id: 'mem-bao',
     name: 'Gia Bảo (Giả lập)',
     preferredRole: 'Frontend & Prototyping',
+    goal: 'Hoàn thiện giao diện trên điện thoại.',
     availableHoursPerDay: 6,
     isSynthetic: true,
     skills: [
@@ -282,6 +296,7 @@ export const DEMO_TEAM_MEMBERS: TeamMember[] = [
     id: 'mem-ha',
     name: 'Thanh Hà (Giả lập)',
     preferredRole: 'QA & Operations',
+    goal: 'Kiểm tra luồng nộp bài và quyền xem.',
     availableHoursPerDay: 4,
     isSynthetic: true,
     skills: [

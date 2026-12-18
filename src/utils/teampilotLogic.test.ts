@@ -140,7 +140,7 @@ test('evaluateSubmissionReadiness requires conflict confirmation and all mandato
   );
   assert.equal(initialReadiness.isReadyToSubmit, false);
   assert.equal(initialReadiness.unconfirmedConflicts, 1);
-  assert.equal(initialReadiness.requiredIncomplete, 3);
+  assert.equal(initialReadiness.requiredIncomplete, 6);
 
   const allConfirmedChecklist = DEMO_SUBMISSION_CHECKLIST.map((item) =>
     item.optional ? item : { ...item, status: 'User-confirmed' as const }
@@ -222,6 +222,34 @@ test('brief extraction keeps citations beside their original objectives and rule
   assert.equal(validateBriefAnalysisPayload({ ...input, ruleSourceQuotes: [42] }), null);
 });
 
+test('brief validation keeps positive integer pages and drops invalid pages without losing findings', () => {
+  for (const sourcePage of [1, 3, 0, -1, 1.5, '3']) {
+    const result = validateBriefAnalysisPayload({
+      ...DEMO_ANALYSIS,
+      rubric: [{ ...DEMO_ANALYSIS.rubric[0], sourcePage }],
+      deliverables: [{ ...DEMO_ANALYSIS.deliverables[0], sourcePage }],
+      deadlines: [{ ...DEMO_ANALYSIS.deadlines[0], sourcePage }],
+      requiredSkills: [{ ...DEMO_ANALYSIS.requiredSkills[0], sourcePage }],
+    });
+    assert.ok(result);
+    for (const row of [result.rubric[0], result.deliverables[0], result.deadlines[0], result.requiredSkills[0]]) {
+      assert.ok(row.sourceQuote);
+      if (sourcePage === 1 || sourcePage === 3) assert.equal(row.sourcePage, sourcePage);
+      else assert.ok(!('sourcePage' in row));
+    }
+  }
+});
+
+test('brief validation preserves page positions and discards misaligned page lists', () => {
+  const result = validateBriefAnalysisPayload({
+    ...DEMO_ANALYSIS,
+    objectives: ['A', 'B', 'C'], objectiveSourceQuotes: ['a', 'b', 'c'], objectiveSourcePages: [null, -1, 4],
+    rules: ['D'], ruleSourceQuotes: ['d'], ruleSourcePages: [3, 6],
+  });
+  assert.deepEqual(result?.objectiveSourcePages, [null, null, 4]);
+  assert.equal(result?.ruleSourcePages, undefined);
+});
+
 test('internal deadline leaves three hours before the earliest flagged time, including across midnight', () => {
   const deadlines = DEMO_ANALYSIS.deadlines.map((deadline, index) => ({
     ...deadline,
@@ -294,7 +322,7 @@ test('checklist sync keeps unchanged confirmations and reopens an edited require
     DEMO_TEAM_MEMBERS.slice(1),
     existing
   );
-  assert.equal(synced.length, 2);
+  assert.equal(synced.length, 5);
   assert.equal(synced[0].status, 'User-confirmed');
   assert.equal(synced[0].evidenceUrlOrNote, 'Đã kiểm tra');
   assert.equal(synced[0].ownerMemberId, '');
@@ -424,4 +452,34 @@ test('a separate brief conflict does not hide discrepant flagged submission time
     }],
   });
   assert.deepEqual(analysis?.conflicts.map(({ id }) => id), ['conflict-video', 'conflict-deadline']);
+});
+
+test('AI plan checks cumulative hours per assignee against the actual planning window', () => {
+  const first = { ...DEMO_TASKS[0], effortHours: 2, dependencies: [] };
+  const tasks = [first, { ...first, id: 'extra', dependencies: [first.id] }];
+  const members = DEMO_TEAM_MEMBERS.map((member) =>
+    member.id === first.assigneeId ? { ...member, availableHoursPerDay: 2 } : member
+  );
+  assert.equal(validateExecutionPlanPayload({ tasks }, members, [], 1.5), null);
+  assert.equal(validateExecutionPlanPayload({ tasks }, members, [], 2)?.length, 2);
+  const unavailable = members.map((member) =>
+    member.id === first.assigneeId ? { ...member, availableHoursPerDay: 0 } : member
+  );
+  assert.equal(validateExecutionPlanPayload({ tasks: [first] }, unavailable, [], 30), null);
+});
+
+test('rubric imports fractions as percentages and keeps partial or tiny percentages intact', () => {
+  function weights(values: number[], quotes: string[] = []) {
+    const rubric = values.map((weight, index) => ({
+      id: String(index), name: 'Criterion ' + index, description: '', weight, sourceQuote: quotes[index],
+    }));
+    return validateBriefAnalysisPayload({ ...DEMO_ANALYSIS, rubric })?.rubric.map((row) => row.weight);
+  }
+  assert.deepEqual(weights([0.3, 0.25, 0.2, 0.15, 0.1]), [30, 25, 20, 15, 10]);
+  assert.deepEqual(weights([0.29, 0.71]), [29, 71]);
+  assert.deepEqual(weights([0.125, 25], ['Điểm 12,5 %', '25%']), [12.5, 25]);
+  assert.deepEqual(weights([0.5, 0.5], ['0.5%', '0,5%']), [0.5, 0.5]);
+  assert.deepEqual(weights([0.5, 99.5]), [0.5, 99.5]);
+  assert.deepEqual(weights([1]), [1]);
+  assert.deepEqual(weights([30, 25]), [30, 25]);
 });

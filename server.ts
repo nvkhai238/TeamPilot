@@ -223,6 +223,14 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
         return;
       }
 
+      if (!body.members.some((member) => member.availableHoursPerDay > 0)) {
+        res.status(400).json({
+          error: 'Đội chưa có giờ rảnh. Hãy cập nhật hồ sơ trước khi tạo kế hoạch.',
+          code: 'NO_TEAM_CAPACITY',
+        });
+        return;
+      }
+
       const tasks = await generateExecutionPlanWithGemini(
         body.analysis,
         body.members,

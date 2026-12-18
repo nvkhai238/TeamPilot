@@ -59,6 +59,17 @@ function hasAlignedQuotes(quoteList: unknown, expected: number): boolean {
   return quoteList === undefined || (isList(quoteList, isString) && quoteList.length === expected);
 }
 
+function isSourcePage(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+function sanitizeSourcePages(value: Record<string, unknown>, key: string, expected: number) {
+  const pages = value[key];
+  if (pages === undefined) return;
+  if (!Array.isArray(pages) || pages.length !== expected) delete value[key];
+  else value[key] = pages.map((page) => isSourcePage(page) ? page : null);
+}
+
 function isRubric(value: unknown): value is RubricCriterion {
   return isRecord(value) && isText(value.id) && typeof value.name === 'string' &&
     isNumberInRange(value.weight, 0, 100) && typeof value.description === 'string' &&
@@ -104,13 +115,21 @@ type BriefDraft = Omit<CompetitionAnalysis, 'conflicts' | 'dataSourceLabel' | 'a
 };
 
 export function isBriefDraft(value: unknown): value is BriefDraft {
-  return isRecord(value) && typeof value.competitionName === 'string' && typeof value.track === 'string' &&
+  if (!(isRecord(value) && typeof value.competitionName === 'string' && typeof value.track === 'string' &&
     typeof value.suggestedInternalDeadline === 'string' && isNumberInRange(value.planningDays, 1, 30) &&
     isList(value.objectives, isString) && hasAlignedQuotes(value.objectiveSourceQuotes, value.objectives.length) &&
     isList(value.rules, isString) && hasAlignedQuotes(value.ruleSourceQuotes, value.rules.length) &&
     isUniqueRows(value.rubric, isRubric) && isUniqueRows(value.deliverables, isDeliverable) &&
     isUniqueRows(value.deadlines, isDeadline) && isUniqueRows(value.requiredSkills, isRequiredSkill) &&
-    isUniqueRows(value.conflicts, isConflictDraft);
+    isUniqueRows(value.conflicts, isConflictDraft))) return false;
+
+  // Discard bad page metadata without losing the draft or shifting citations.
+  for (const item of [...value.rubric, ...value.deliverables, ...value.deadlines, ...value.requiredSkills]) {
+    if (item.sourcePage !== undefined && !isSourcePage(item.sourcePage)) delete item.sourcePage;
+  }
+  sanitizeSourcePages(value, 'objectiveSourcePages', value.objectives.length);
+  sanitizeSourcePages(value, 'ruleSourcePages', value.rules.length);
+  return true;
 }
 
 export function isCompetitionAnalysis(value: unknown): value is CompetitionAnalysis {
@@ -126,6 +145,7 @@ function isMemberSkill(value: unknown): value is MemberSkill {
 export function isTeamMember(value: unknown): value is TeamMember {
   return isRecord(value) && isText(value.id) && typeof value.name === 'string' &&
     typeof value.preferredRole === 'string' && isNumberInRange(value.availableHoursPerDay, 0, 24) &&
+    (value.goal === undefined || (typeof value.goal === 'string' && value.goal.length <= 300)) &&
     isList(value.skills, isMemberSkill) && (value.isSynthetic === undefined || typeof value.isSynthetic === 'boolean');
 }
 

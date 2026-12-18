@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDemoState, createEmptyState, restoreWorkspace, serializeWorkspace, updateWorkspaceAnalysis } from './workspaceState.ts';
+import { createDemoState, createEmptyState, restoreWorkspace, serializeWorkspace, updateWorkspaceAnalysis, updateWorkspaceMembers } from './workspaceState.ts';
 import { computeKanbanProgress } from './teampilotLogic.ts';
 
 test('workspace restores valid AI traces and drops malformed ones without losing results', () => {
@@ -29,7 +29,7 @@ test('demo initializes once, persists Kanban and checklist changes, and can be r
   assert.deepEqual(demo.analysis?.rubric.map((item) => item.weight), [25, 20, 20, 15, 10, 10]);
   assert.equal(demo.members.length, 4);
   assert.ok(demo.members.every((member) => member.isSynthetic));
-  assert.deepEqual(demo.submissionChecklist.map(({ requirement }) => requirement),
+  assert.deepEqual(demo.submissionChecklist.filter((item) => item.id.startsWith('sub-')).map(({ requirement }) => requirement),
     demo.analysis?.deliverables.map(({ requirement }) => requirement));
 
   demo.activeStep = 'kanban';
@@ -59,13 +59,27 @@ test('workspace brief edits update the checklist, current task priorities and au
     deadlines: brief.deadlines.map((item, index) => index === 0 ? { ...item, datetime: '19/12/2026 20:00' } : item),
   };
   const result = updateWorkspaceAnalysis(state, updated);
-  assert.equal(result.submissionChecklist.length, 3);
+  assert.equal(result.submissionChecklist.length, 6);
   assert.equal(result.submissionChecklist[1].status, 'Missing');
   assert.equal(result.tasks[0].linkedRubricWeight, 30);
   assert.equal(result.tasks[0].linkedRubricName, 'Khả thi');
   assert.equal(result.tasks[0].status, 'done');
   assert.equal(result.internalDeadline, '19/12/2026 17:00');
   assert.equal(updateWorkspaceAnalysis({ ...state, internalDeadline: 'Hạn riêng của đội' }, updated).internalDeadline, 'Hạn riêng của đội');
+});
+
+test('member edits retain task progress and persist goals and plan review across reloads', () => {
+  const original = createDemoState();
+  const legacy = JSON.stringify(original, (key, value) => ['goal', 'planNeedsReview'].includes(key) ? undefined : value);
+  const state = restoreWorkspace(legacy, false);
+  assert.equal(state.planNeedsReview, false);
+  const members = state.members.map((member) => ({ ...member, goal: 'Thuyết trình', availableHoursPerDay: 0 }));
+  const edited = updateWorkspaceMembers(state, members);
+  const saved = restoreWorkspace(serializeWorkspace(edited), false);
+  assert.equal(saved.planNeedsReview, true);
+  assert.deepEqual(saved.tasks, state.tasks);
+  assert.deepEqual(saved.members, members);
+  assert.equal(updateWorkspaceMembers({ ...state, tasks: [] }, members).planNeedsReview, false);
 });
 
 test('unreadable saved workspaces fall back to the import step', () => {
@@ -102,4 +116,35 @@ test('editing a sole deadline refreshes the automatic target without overwriting
   assert.equal(automatic.internalDeadline, '19/12/2026 20:00');
   const manual = updateWorkspaceAnalysis({ ...state, analysis: brief, internalDeadline: 'Hạn riêng' }, updated);
   assert.equal(manual.internalDeadline, 'Hạn riêng');
+});
+
+test('submission rules survive reload, deduplicate and reopen after editing', () => {
+  const state = createDemoState();
+  const rule = 'Chia sẻ thư mục Drive cho ban giám khảo.';
+  const analysis = { ...state.analysis!, ruleSourceQuotes: undefined, rules: [rule, rule, 'Tối đa bốn thành viên.', 'Nộp slide (tùy chọn).'] };
+  const updated = updateWorkspaceAnalysis(state, analysis);
+  const rules = updated.submissionChecklist.filter((item) => item.id.startsWith('rule-'));
+  assert.deepEqual(rules.map((item) => item.optional), [false, true]);
+  rules[0].status = 'User-confirmed';
+  const restored = restoreWorkspace(serializeWorkspace(updated), false);
+  assert.equal(restored.submissionChecklist.find((item) => item.requirement === rule)?.status, 'User-confirmed');
+  const edited = updateWorkspaceAnalysis(restored, { ...analysis, rules: ['Nộp bản PDF qua form.'] });
+  assert.equal(edited.submissionChecklist.at(-1)?.status, 'Not verified');
+  assert.equal(edited.submissionChecklist.length, analysis.deliverables.length + 1);
+});
+
+test('legacy AI fractions migrate with tasks and risk scores, then manual percentages persist', () => {
+  const state = createDemoState();
+  const analysis = state.analysis!;
+  analysis.dataSourceLabel = 'ai';
+  analysis.rubric = analysis.rubric.map((row) => ({ ...row, weight: row.weight / 100 }));
+  state.tasks[0].linkedRubricWeight = 0.25;
+  state.skillGaps = [];
+  const restored = restoreWorkspace(JSON.stringify(state), false);
+  assert.deepEqual(restored.analysis?.rubric.map((item) => item.weight), [25, 20, 20, 15, 10, 10]);
+  assert.equal(restored.tasks[0].linkedRubricWeight, 25);
+  assert.equal(restored.tasks[0].status, 'done');
+  assert.ok(restored.skillGaps.some((gap) => gap.rubricPointsAtRisk >= 10));
+  const edited = updateWorkspaceAnalysis(restored, analysis);
+  assert.equal(restoreWorkspace(serializeWorkspace(edited), false).analysis?.rubric[0].weight, 0.25);
 });
