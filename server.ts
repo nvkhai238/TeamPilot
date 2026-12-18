@@ -177,7 +177,8 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
         return;
       }
       const knownSkills = body.knownSkills === undefined ? [] : body.knownSkills;
-      if (!isList(knownSkills, isText)) {
+      // knownSkills is copied into the prompt, so bound it like the CV text.
+      if (!isList(knownSkills, isText) || knownSkills.length > 60 || knownSkills.some((name) => name.length > 80)) {
         res.status(400).json({ error: 'Danh sách kỹ năng đã biết không hợp lệ.', code: 'INVALID_PAYLOAD' });
         return;
       }

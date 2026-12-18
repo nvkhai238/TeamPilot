@@ -167,6 +167,7 @@ test('CV extraction validates text and known skills before calling AI', async (t
     [{ text: ' \n ' }, 400, 'EMPTY_INPUT'],
     [{ text: 'a'.repeat(12001) }, 413, 'TEXT_TOO_LARGE'],
     [{ text: 'React', knownSkills: ['React', 1] }, 400, 'INVALID_PAYLOAD'],
+    [{ text: 'React', knownSkills: Array.from({ length: 61 }, (_, i) => `Skill ${i}`) }, 400, 'INVALID_PAYLOAD'],
   ] as const) {
     const response = await request('/api/ai/extract-skills', JSON.stringify(body));
     assert.equal(response.status, status);
