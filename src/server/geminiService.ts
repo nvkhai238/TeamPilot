@@ -97,7 +97,8 @@ export async function callChatJson(params: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${provider.apiKey}`,
       },
-      body: JSON.stringify({ model: provider.model, messages, response_format, stream: false }),
+      // Low reasoning keeps structured calls well under the timeout (matches the old Gemini thinking_level: 'low').
+      body: JSON.stringify({ model: provider.model, messages, response_format, reasoning_effort: 'low', stream: false }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
