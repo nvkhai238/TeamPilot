@@ -136,6 +136,7 @@ export async function callChatJson(params: {
   const schemaFormat = { type: 'json_schema', json_schema: { name: 'result', schema: params.schema, strict: false } };
   for (const provider of providers) {
     if (provider.name === 'Groq' && params.pdfBase64) continue;
+    remainingBudget(deadline);
     const endpoint = `${provider.baseUrl}/chat/completions`;
     const sendRequest = (response_format: typeof schemaFormat | { type: 'json_object' }) => fetch(endpoint, {
       method: 'POST',
@@ -171,8 +172,6 @@ export async function callChatJson(params: {
       invalidResponse = true;
     } catch {
       // Try the next configured provider after a connection failure.
-    } finally {
-      remainingBudget(deadline);
     }
   }
 
@@ -229,8 +228,8 @@ async function requestStructuredResult<T>(
       system: `${request.system}\nLẦN THỬ LẠI: ${retryInstruction}`,
     }, deadline);
     const result = validate(parseJsonSafely(output));
-    remainingBudget(deadline);
     if (result !== null) return result;
+    remainingBudget(deadline);
   }
   throw new Error('INVALID_AI_SCHEMA');
 }
