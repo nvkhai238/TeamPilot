@@ -3,6 +3,25 @@ import assert from 'node:assert/strict';
 import { createDemoState, createEmptyState, restoreWorkspace, serializeWorkspace, updateWorkspaceAnalysis } from './workspaceState.ts';
 import { computeKanbanProgress } from './teampilotLogic.ts';
 
+test('workspace restores valid AI traces and drops malformed ones without losing results', () => {
+  const state = { ...createDemoState(), isDemoMode: false };
+  const trace = {
+    steps: [{ provider: 'Gemini', model: 'stub', keyIndex: 1, status: 200, latencyMs: 12, jsonFallback: false, outcome: 'ok' }],
+    totalMs: 15,
+    finalProvider: 'Gemini',
+    finalModel: 'stub',
+    attempts: [{ attempt: 1, validation: 'passed' }],
+    usedFallback: false,
+  } as const;
+  const restored = restoreWorkspace(JSON.stringify({
+    ...state, aiTraces: { analysis: trace, tasks: { ...trace, steps: [null] } },
+  }), false);
+  assert.deepEqual(restored.aiTraces, { analysis: trace });
+  assert.deepEqual(restored.analysis, state.analysis);
+  assert.deepEqual(restoreWorkspace(serializeWorkspace(restored), false).aiTraces, { analysis: trace });
+  assert.deepEqual(restoreWorkspace(JSON.stringify({ ...state, aiTraces: undefined }), false).aiTraces, {});
+});
+
 test('demo initializes once, persists Kanban and checklist changes, and can be reset', () => {
   const demo = restoreWorkspace(null, true);
   assert.equal(demo.activeStep, 'analysis');

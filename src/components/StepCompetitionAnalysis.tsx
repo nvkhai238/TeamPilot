@@ -1,6 +1,6 @@
 import { AlertTriangle, ArrowRight, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import { StepHeader } from './StepHeader.tsx';
-import type { CompetitionAnalysis } from '../types/teampilot.ts';
+import type { AiTrace, CompetitionAnalysis } from '../types/teampilot.ts';
 import { getLinkedRubric } from '../utils/teampilotLogic.ts';
 
 const FIELD_CLASS = 'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100';
@@ -51,6 +51,7 @@ function TextFindings({ name, values, quotes, onChange }: {
 
 interface StepCompetitionAnalysisProps {
   analysis: CompetitionAnalysis;
+  trace?: AiTrace;
   onChangeAnalysis: (updated: CompetitionAnalysis) => void;
   onConfirmConflict: (conflictId: string) => void;
   onNextStep: () => void;
@@ -58,6 +59,7 @@ interface StepCompetitionAnalysisProps {
 
 export function StepCompetitionAnalysis({
   analysis,
+  trace,
   onChangeAnalysis,
   onConfirmConflict,
   onNextStep,
@@ -152,6 +154,7 @@ export function StepCompetitionAnalysis({
     <div className="space-y-6">
       <StepHeader
         title="Phân tích đề và rubric"
+        trace={trace}
         description={analysis.dataSourceLabel === 'ai' ? 'Kết quả AI · Có thể chỉnh sửa' : analysis.dataSourceLabel === 'demo' ? 'Kết quả mẫu · Có thể chỉnh sửa' : 'Kết quả chỉnh sửa thủ công'}
       >
         <button type="button" onClick={onNextStep} className="action-primary">

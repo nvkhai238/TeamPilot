@@ -4,7 +4,8 @@ import type { Request, Response as ExpressResponse } from 'express';
 import { analyzeBrief } from '../../server.ts';
 import { DEMO_ANALYSIS, DEMO_SKILL_GAPS, DEMO_TASKS, DEMO_TEAM_MEMBERS } from '../data/demoHackHustly.ts';
 import { MAX_PDF_BYTES } from '../utils/briefUpload.ts';
-import { analyzeSkillGapWithGemini, callChatJson, generateExecutionPlanWithGemini, mapGeminiError } from './geminiService.ts';
+import type { AiTrace } from '../types/teampilot.ts';
+import { analyzeBriefWithGemini, analyzeSkillGapWithGemini, callChatJson, generateExecutionPlanWithGemini, mapGeminiError } from './geminiService.ts';
 
 const ENV_KEYS = [
   'VERCEL',
@@ -61,6 +62,10 @@ async function withStubbedEnvAndFetch(
       }
     }
   }
+}
+
+function emptyTrace(): AiTrace {
+  return { steps: [], totalMs: 0, finalProvider: null, finalModel: null, attempts: [], usedFallback: false };
 }
 
 test('callChatJson throws AI_API_KEY_MISSING when no provider keys are set', async () => {
@@ -185,13 +190,18 @@ test('callChatJson skips 9router when key is empty and retries same provider on 
       );
     }) as typeof fetch,
     async () => {
+      const trace = emptyTrace();
       const result = await callChatJson({
         system: 'system prompt',
         userText: 'user text',
         schema,
-      });
+      }, undefined, trace);
 
       assert.equal(result, '{"name":"Hustly"}');
+      assert.deepEqual(trace.steps.map(({ status, jsonFallback, outcome }) => ({ status, jsonFallback, outcome })), [
+        { status: 400, jsonFallback: false, outcome: 'http_error' },
+        { status: 200, jsonFallback: true, outcome: 'ok' },
+      ]);
       assert.equal(calls.length, 2);
       assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/chat/completions');
       assert.equal(calls[1].url, 'https://openrouter.ai/api/v1/chat/completions');
@@ -253,7 +263,7 @@ test('callChatJson falls back to OpenRouter when 9router fails and preserves las
 
 async function postBrief(body: unknown) {
   let status = 200;
-  let payload: { analysis?: typeof DEMO_ANALYSIS; error?: string; code?: string } = {};
+  let payload: { analysis?: typeof DEMO_ANALYSIS; error?: string; code?: string; trace?: AiTrace } = {};
   const response = {
     status(code: number) {
       status = code;
@@ -273,6 +283,44 @@ function modelReply(content: string) {
 
 const TEST_PDF = Buffer.from('%PDF-1.7\nstartxref\n0\n%%EOF\n').toString('base64');
 const CHAT_REQUEST = { system: 'system prompt', userText: 'hello', schema: { type: 'object' } };
+
+test('brief trace records Gemini quota and the OpenRouter answer without request content or keys', async (t) => {
+  const geminiKey = 'private-test-gemini-key';
+  const openRouterKey = 'private-test-openrouter-key';
+  const briefText = 'Private test brief';
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  await withStubbedEnvAndFetch({
+    GEMINI_API_KEY_1: geminiKey,
+    OPEN_ROUTER_API_KEY: openRouterKey,
+    OPEN_ROUTER_MODEL: 'stubbed-model',
+  }, async (url) => {
+    if (String(url).includes('generativelanguage.googleapis.com')) {
+      now += 12;
+      return new Response(geminiKey, { status: 429 });
+    }
+    now += 34;
+    return modelReply(JSON.stringify(DEMO_ANALYSIS));
+  }, async () => {
+    const trace = emptyTrace();
+    await analyzeBriefWithGemini({ briefText }, trace);
+    assert.deepEqual(trace, {
+      steps: [
+        { provider: 'Gemini', model: 'gemini-3.8-flash', keyIndex: 1, status: 429, latencyMs: 12, jsonFallback: false, outcome: 'http_error' },
+        { provider: 'OpenRouter', model: 'stubbed-model', status: 200, latencyMs: 34, jsonFallback: false, outcome: 'ok' },
+      ],
+      totalMs: 46,
+      finalProvider: 'OpenRouter',
+      finalModel: 'stubbed-model',
+      attempts: [{ attempt: 1, validation: 'passed' }],
+      usedFallback: true,
+    });
+    const serialized = JSON.stringify(trace);
+    for (const privateValue of [geminiKey, openRouterKey, briefText]) {
+      assert.ok(!serialized.includes(privateValue));
+    }
+  });
+});
 
 test('callChatJson falls through in provider order and rotates numerically sorted Gemini keys', async () => {
   const calls: Array<{ url: string; key: string; model: string }> = [];
@@ -372,6 +420,9 @@ test('brief route forwards pasted text and PDF, and retries malformed model cont
     assert.deepEqual(pasted.payload.analysis?.objectiveSourceQuotes, DEMO_ANALYSIS.objectiveSourceQuotes);
     assert.deepEqual(pasted.payload.analysis?.ruleSourceQuotes, DEMO_ANALYSIS.ruleSourceQuotes);
     assert.equal(pasted.payload.analysis?.deadlines[0].sourceQuote, DEMO_ANALYSIS.deadlines[0].sourceQuote);
+    assert.deepEqual(pasted.payload.trace?.attempts, [
+      { attempt: 1, validation: 'failed' }, { attempt: 2, validation: 'passed' },
+    ]);
     assert.equal(messages.length, 2);
     assert.match(String(messages[0]), /Đề bài kiểm thử/);
     assert.equal(messages[0], messages[1]);
@@ -407,12 +458,13 @@ test('brief route rejects empty, invalid and oversized input before calling AI',
 });
 
 test('brief route distinguishes invalid AI JSON, quota and network errors without returning sample analysis', async () => {
-  for (const [reply, status, code, expectedCalls] of [
-    [() => Response.json({ choices: [] }), 502, 'INVALID_AI_SCHEMA', 2],
-    [() => modelReply(JSON.stringify({ ...DEMO_ANALYSIS, rubric: [null] })), 502, 'INVALID_AI_SCHEMA', 2],
-    [() => modelReply(JSON.stringify({ ...DEMO_ANALYSIS, requiredSkills: [] })), 502, 'INVALID_AI_SCHEMA', 2],
-    [() => new Response('rate limited', { status: 429 }), 429, 'AI_QUOTA_EXCEEDED', 1],
-    [() => { throw new TypeError('fetch failed'); }, 502, 'AI_UPSTREAM_ERROR', 1],
+  for (const [reply, status, code, expectedCalls, traceStatus] of [
+    [() => Response.json({ choices: [] }), 502, 'INVALID_AI_SCHEMA', 2, 200],
+    [() => modelReply(JSON.stringify({ ...DEMO_ANALYSIS, rubric: [null] })), 502, 'INVALID_AI_SCHEMA', 2, 200],
+    [() => modelReply(JSON.stringify({ ...DEMO_ANALYSIS, requiredSkills: [] })), 502, 'INVALID_AI_SCHEMA', 2, 200],
+    [() => new Response('rate limited', { status: 429 }), 429, 'AI_QUOTA_EXCEEDED', 1, 429],
+    [() => { throw new TypeError('fetch failed'); }, 502, 'AI_UPSTREAM_ERROR', 1, 'network_error'],
+    [() => { throw new DOMException('request timed out', 'TimeoutError'); }, 502, 'AI_UPSTREAM_ERROR', 1, 'timeout'],
   ] as const) {
     let calls = 0;
     await withStubbedEnvAndFetch({ NINEROUTER_API_KEY: 'stub' }, async () => {
@@ -423,6 +475,9 @@ test('brief route distinguishes invalid AI JSON, quota and network errors withou
       assert.equal(result.status, status);
       assert.equal(result.payload.code, code);
       assert.equal(result.payload.analysis, undefined);
+      assert.equal(result.payload.trace?.steps.length, expectedCalls);
+      assert.ok(result.payload.trace?.steps.every((step) => step.status === traceStatus));
+      assert.equal(result.payload.trace?.finalProvider, null);
       assert.match(result.payload.error ?? '', /mẫu|demo/);
       assert.equal(calls, expectedCalls);
     });

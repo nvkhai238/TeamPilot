@@ -131,7 +131,11 @@ test('a 3 MB PDF fits the JSON body limit and a larger PDF is rejected before ca
   }));
 
   assert.equal(MAX_PDF_BYTES, pdf.length);
-  assert.equal((await post(pdf)).status, 200);
+  const analyzed = await post(pdf);
+  assert.equal(analyzed.status, 200);
+  const trace = analyzed.json().trace as Record<string, unknown>;
+  assert.equal(trace?.finalProvider, 'Gemini');
+  assert.deepEqual(trace.attempts, [{ attempt: 1, validation: 'passed' }]);
   const oversized = await post(Buffer.concat([pdf, Buffer.from('\n')]));
   assert.equal(oversized.status, 413);
   assert.equal(oversized.json().code, 'FILE_TOO_LARGE');

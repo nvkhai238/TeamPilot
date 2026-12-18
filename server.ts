@@ -2,10 +2,11 @@ import express from 'express';
 import dotenv from 'dotenv';
 import path from 'node:path';
 import fs from 'node:fs';
-import type { CompetitionAnalysis, TeamMember } from './src/types/teampilot.ts';
+import type { AiTrace, CompetitionAnalysis, TeamMember } from './src/types/teampilot.ts';
 import {
   analyzeBriefWithGemini,
   analyzeSkillGapWithGemini,
+  createAiTrace,
   generateExecutionPlanWithGemini,
   getConfiguredProviderNames,
   mapGeminiError,
@@ -36,12 +37,13 @@ function hasPlanningInputs(body: unknown): body is Record<string, unknown> & {
     isUniqueRows(body.members, isTeamMember) && body.members.length > 0;
 }
 
-function sendGeminiError(res: express.Response, err: unknown) {
+function sendGeminiError(res: express.Response, err: unknown, trace: AiTrace) {
   const { status, message, code } = mapGeminiError(err);
-  res.status(status).json({ error: message, code });
+  res.status(status).json({ error: message, code, trace });
 }
 
 export const analyzeBrief: express.RequestHandler = async (req, res) => {
+  const trace = createAiTrace();
   try {
     const payload: unknown = req.body;
     const body = isRecord(payload) ? payload : {};
@@ -98,10 +100,10 @@ export const analyzeBrief: express.RequestHandler = async (req, res) => {
       }
     }
 
-    const analysis = await analyzeBriefWithGemini({ briefText, pdfBase64: cleanBase64 || undefined, fileName });
-    res.json({ analysis });
+    const analysis = await analyzeBriefWithGemini({ briefText, pdfBase64: cleanBase64 || undefined, fileName }, trace);
+    res.json({ analysis, trace });
   } catch (err) {
-    sendGeminiError(res, err);
+    sendGeminiError(res, err, trace);
   }
 };
 
@@ -157,6 +159,7 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
   app.post('/api/ai/analyze-brief', analyzeBrief);
 
   app.post('/api/ai/skill-gap', async (req, res) => {
+    const trace = createAiTrace();
     try {
       const body: unknown = req.body;
 
@@ -168,14 +171,15 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
         return;
       }
 
-      const skillGaps = await analyzeSkillGapWithGemini(body.analysis, body.members);
-      res.json({ skillGaps });
+      const skillGaps = await analyzeSkillGapWithGemini(body.analysis, body.members, trace);
+      res.json({ skillGaps, trace });
     } catch (err) {
-      sendGeminiError(res, err);
+      sendGeminiError(res, err, trace);
     }
   });
 
   app.post('/api/ai/execution-plan', async (req, res) => {
+    const trace = createAiTrace();
     try {
       const body: unknown = req.body;
 
@@ -190,11 +194,12 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
       const tasks = await generateExecutionPlanWithGemini(
         body.analysis,
         body.members,
-        body.skillGaps
+        body.skillGaps,
+        trace,
       );
-      res.json({ tasks });
+      res.json({ tasks, trace });
     } catch (err) {
-      sendGeminiError(res, err);
+      sendGeminiError(res, err, trace);
     }
   });
 

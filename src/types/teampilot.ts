@@ -176,6 +176,27 @@ export interface TaskReassignmentWarning {
   messages: string[];
 }
 
+export type AiProvider = '9router' | 'Gemini' | 'OpenRouter' | 'Groq';
+
+export interface AiTraceStep {
+  provider: AiProvider;
+  model: string;
+  keyIndex?: number;
+  status: number | 'network_error' | 'timeout';
+  latencyMs: number;
+  jsonFallback: boolean;
+  outcome: 'ok' | 'http_error' | 'empty' | 'network_error';
+}
+
+export interface AiTrace {
+  steps: AiTraceStep[];
+  totalMs: number;
+  finalProvider: AiProvider | null;
+  finalModel: string | null;
+  attempts: { attempt: 1 | 2; validation: 'passed' | 'failed' }[];
+  usedFallback: boolean;
+}
+
 export interface TeamPilotWorkspaceState {
   activeStep: AppStep;
   isDemoMode: boolean;
@@ -187,6 +208,7 @@ export interface TeamPilotWorkspaceState {
   skillGapSource: 'ai' | 'demo' | 'computed' | null;
   tasks: ExecutionTask[];
   planSource: 'ai' | 'demo' | null;
+  aiTraces: Partial<Record<'analysis' | 'skillGaps' | 'tasks', AiTrace>>;
   submissionChecklist: SubmissionItem[];
   internalDeadline: string;
   lastSavedAt: string | null;

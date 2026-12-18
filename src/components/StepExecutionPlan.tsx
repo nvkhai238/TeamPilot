@@ -2,7 +2,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Info, Loader2, RefreshCw } fro
 import { AiFeedback } from './AiFeedback.tsx';
 import { MemberWorkloadCard } from './MemberWorkloadCard.tsx';
 import { StepHeader } from './StepHeader.tsx';
-import type { ExecutionTask, TeamMember } from '../types/teampilot.ts';
+import type { AiTrace, ExecutionTask, TeamMember } from '../types/teampilot.ts';
 import {
   computeMemberWorkloads,
   evaluateBackupAssignmentWarning,
@@ -16,6 +16,7 @@ interface StepExecutionPlanProps {
   planSource: 'ai' | 'demo' | null;
   isGeneratingAi: boolean;
   aiError: string | null;
+  trace?: AiTrace;
   onFallbackToDemo?: () => void;
   onChangeTasks: (tasks: ExecutionTask[]) => void;
   onRegenerateWithAi: () => void;
@@ -30,6 +31,7 @@ export function StepExecutionPlan({
   planSource,
   isGeneratingAi,
   aiError,
+  trace,
   onFallbackToDemo,
   onChangeTasks,
   onRegenerateWithAi,
@@ -66,6 +68,7 @@ export function StepExecutionPlan({
     <div className="space-y-6">
       <StepHeader
         title="Kế hoạch và phân công"
+        trace={trace}
         description={planSource === 'ai' ? 'Kế hoạch từ AI · Ưu tiên theo trọng số rubric' : planSource === 'demo' ? 'Kế hoạch mẫu · Ưu tiên theo trọng số rubric' : undefined}
       >
         {members.length > 0 ? (

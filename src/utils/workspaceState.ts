@@ -15,7 +15,7 @@ import {
   reconcileTaskAssignments,
   suggestInternalDeadline,
 } from './teampilotLogic.ts';
-import { isCompetitionAnalysis, isExecutionTask, isList, isRecord, isSkillGapEntry, isSubmissionItem, isTeamMember, isUniqueRows } from './teampilotValidation.ts';
+import { isAiTrace, isCompetitionAnalysis, isExecutionTask, isList, isRecord, isSkillGapEntry, isSubmissionItem, isTeamMember, isUniqueRows } from './teampilotValidation.ts';
 
 const WORKSPACE_STEPS: AppStep[] = ['import', 'analysis', 'team', 'skillgap', 'plan', 'kanban', 'submission', 'organizer'];
 
@@ -31,6 +31,7 @@ export function createEmptyState(): TeamPilotWorkspaceState {
     skillGapSource: null,
     tasks: [],
     planSource: null,
+    aiTraces: {},
     submissionChecklist: [],
     internalDeadline: '',
     lastSavedAt: null,
@@ -49,6 +50,7 @@ export function createDemoState(targetStep: AppStep = 'analysis'): TeamPilotWork
     skillGapSource: 'demo',
     tasks: structuredClone(DEMO_TASKS),
     planSource: 'demo',
+    aiTraces: {},
     submissionChecklist: structuredClone(DEMO_SUBMISSION_CHECKLIST),
     internalDeadline: DEMO_ANALYSIS.suggestedInternalDeadline,
     lastSavedAt: new Date().toISOString(),
@@ -96,6 +98,7 @@ export function updateWorkspaceAnalysis(state: TeamPilotWorkspaceState, updated:
       ? computeSkillGapMatrix(analysis.requiredSkills, state.members, analysis.rubric)
       : state.skillGaps,
     skillGapSource: gapsChanged ? 'computed' : state.skillGapSource,
+    aiTraces: gapsChanged ? { ...state.aiTraces, skillGaps: undefined } : state.aiTraces,
     tasks: rubricChanged ? state.tasks.map((task) => {
       const ids = task.linkedRubricId ? [task.linkedRubricId] : [];
       const [oldCriterion] = getLinkedRubric(ids, [task.linkedRubricName], previous.rubric);
@@ -119,7 +122,14 @@ export function restoreWorkspace(raw: string | null, autostart: boolean): TeamPi
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) return createEmptyState();
-    const saved = { ...createEmptyState(), ...parsed };
+    const aiTraces: TeamPilotWorkspaceState['aiTraces'] = {};
+    if (isRecord(parsed.aiTraces)) {
+      for (const key of ['analysis', 'skillGaps', 'tasks'] as const) {
+        const trace = parsed.aiTraces[key];
+        if (isAiTrace(trace)) aiTraces[key] = trace;
+      }
+    }
+    const saved = { ...createEmptyState(), ...parsed, aiTraces };
     if (!isSavedWorkspace(saved) || (!saved.analysis && saved.activeStep !== 'import' && saved.activeStep !== 'organizer')) {
       return createEmptyState();
     }

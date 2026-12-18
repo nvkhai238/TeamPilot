@@ -1,5 +1,5 @@
 import type {
-  AssignmentReason, BriefConflict, CompetitionAnalysis, DeadlineItem, DeliverableItem, ExecutionTask,
+  AiProvider, AiTrace, AiTraceStep, AssignmentReason, BriefConflict, CompetitionAnalysis, DeadlineItem, DeliverableItem, ExecutionTask,
   MemberSkill, RequiredSkill, RubricCriterion, SkillGapEntry, SubmissionItem, TeamMember,
 } from '../types/teampilot.ts';
 
@@ -21,6 +21,30 @@ export function isList<T>(value: unknown, check: (item: unknown) => item is T): 
 
 export function isNumberInRange(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+function isAiProvider(value: unknown): value is AiProvider {
+  return value === '9router' || value === 'Gemini' || value === 'OpenRouter' || value === 'Groq';
+}
+
+function isAiTraceStep(value: unknown): value is AiTraceStep {
+  return isRecord(value) && isAiProvider(value.provider) && isText(value.model) &&
+    (value.provider === 'Gemini' ? isNumberInRange(value.keyIndex, 1, Infinity) && Number.isInteger(value.keyIndex) : value.keyIndex === undefined) &&
+    (value.status === 'network_error' || value.status === 'timeout' || (isNumberInRange(value.status, 100, 599) && Number.isInteger(value.status))) &&
+    isNumberInRange(value.latencyMs, 0, Infinity) && typeof value.jsonFallback === 'boolean' &&
+    (value.outcome === 'ok' || value.outcome === 'http_error' || value.outcome === 'empty' || value.outcome === 'network_error');
+}
+
+function isAiTraceAttempt(value: unknown): value is AiTrace['attempts'][number] {
+  return isRecord(value) && (value.attempt === 1 || value.attempt === 2) &&
+    (value.validation === 'passed' || value.validation === 'failed');
+}
+
+export function isAiTrace(value: unknown): value is AiTrace {
+  return isRecord(value) && isList(value.steps, isAiTraceStep) && isNumberInRange(value.totalMs, 0, Infinity) &&
+    (value.finalProvider === null ? value.finalModel === null : isAiProvider(value.finalProvider) && isText(value.finalModel)) &&
+    isList(value.attempts, isAiTraceAttempt) && value.attempts.length <= 2 &&
+    typeof value.usedFallback === 'boolean';
 }
 
 function isSkillLevel(value: unknown): value is number {

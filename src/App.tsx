@@ -11,8 +11,9 @@ import { StepSubmissionGuardian } from './components/StepSubmissionGuardian.tsx'
 import { StepTeamProfile } from './components/StepTeamProfile.tsx';
 import { createDemoState, createEmptyState, restoreWorkspace, serializeWorkspace, updateWorkspaceAnalysis } from './utils/workspaceState.ts';
 import { buildWorkspaceMarkdown } from './utils/workspaceMarkdown.ts';
-import { isCompetitionAnalysis, isExecutionTask, isList, isRecord, isSkillGapEntry, isUniqueRows } from './utils/teampilotValidation.ts';
+import { isAiTrace, isCompetitionAnalysis, isExecutionTask, isList, isRecord, isSkillGapEntry, isUniqueRows } from './utils/teampilotValidation.ts';
 import type {
+  AiTrace,
   AppStep,
   CompetitionAnalysis,
   ExecutionTask,
@@ -149,7 +150,7 @@ export default function App() {
     body: object,
     key: Key,
     showError: (message: string | null) => void,
-    applyResult: (result: AiResults[Key]) => void,
+    applyResult: (result: AiResults[Key], trace?: AiTrace) => void,
   ) => {
     requestRef.current?.abort();
     const controller = new AbortController();
@@ -167,12 +168,15 @@ export default function App() {
       const payload: unknown = await response.json().catch(() => null);
       if (controller.signal.aborted) return;
       const result = isRecord(payload) ? payload[key] : undefined;
+      const candidate = isRecord(payload) ? payload.trace : undefined;
+      const trace = isAiTrace(candidate) ? candidate : undefined;
       if (!response.ok || !aiResultChecks[key](result)) {
+        if (trace) setState((prev) => ({ ...prev, aiTraces: { ...prev.aiTraces, [key]: trace } }));
         const error = isRecord(payload) ? payload.error : undefined;
         showError(typeof error === 'string' ? error : 'Máy chủ không trả về kết quả AI hợp lệ. Vui lòng thử lại.');
         return;
       }
-      applyResult(result);
+      applyResult(result, trace);
     } catch {
       if (!controller.signal.aborted) {
         showError('Không kết nối được với máy chủ. Vui lòng thử lại.');
@@ -190,7 +194,7 @@ export default function App() {
     { briefText: state.rawBriefText, pdfBase64: pdfBase64 ?? undefined, fileName: state.uploadedFileName ?? undefined },
     'analysis',
     setBriefError,
-    (analyzed) => {
+    (analyzed, trace) => {
       const starterMembers: TeamMember[] =
         !state.isDemoMode && state.members.length > 0
           ? state.members
@@ -218,6 +222,7 @@ export default function App() {
         skillGapSource: 'computed',
         tasks: [],
         planSource: null,
+        aiTraces: { analysis: trace },
         submissionChecklist: buildSubmissionChecklistFromAnalysis(analyzed, starterMembers),
         internalDeadline: analyzed.suggestedInternalDeadline,
       }));
@@ -254,6 +259,7 @@ export default function App() {
         members: updatedMembers,
         skillGaps: computeSkillGapMatrix(prev.analysis.requiredSkills, updatedMembers, prev.analysis.rubric),
         skillGapSource: 'computed',
+        aiTraces: { ...prev.aiTraces, skillGaps: undefined },
         tasks: reconcileTaskAssignments(prev.tasks, updatedMembers),
         submissionChecklist: prev.submissionChecklist.map((item) => ({
           ...item,
@@ -268,8 +274,8 @@ export default function App() {
     void runAiRequest('skill-gap', {
       analysis: state.analysis,
       members: state.members,
-    }, 'skillGaps', setSkillGapError, (skillGaps) => {
-      setState((prev) => ({ ...prev, skillGaps, skillGapSource: 'ai' }));
+    }, 'skillGaps', setSkillGapError, (skillGaps, trace) => {
+      setState((prev) => ({ ...prev, skillGaps, skillGapSource: 'ai', aiTraces: { ...prev.aiTraces, skillGaps: trace } }));
     });
   };
 
@@ -279,8 +285,8 @@ export default function App() {
       analysis: { ...state.analysis, suggestedInternalDeadline: state.internalDeadline },
       members: state.members,
       skillGaps: state.skillGaps,
-    }, 'tasks', setPlanError, (tasks) => {
-      setState((prev) => ({ ...prev, tasks, planSource: 'ai' }));
+    }, 'tasks', setPlanError, (tasks, trace) => {
+      setState((prev) => ({ ...prev, tasks, planSource: 'ai', aiTraces: { ...prev.aiTraces, tasks: trace } }));
     });
   };
 
@@ -387,6 +393,7 @@ export default function App() {
               }}
               isAnalyzing={pendingAction === 'analyze-brief'}
               errorMessage={briefError}
+              trace={state.aiTraces.analysis?.finalProvider === null ? state.aiTraces.analysis : undefined}
               onAnalyzeWithAi={handleAnalyzeBrief}
               onLoadDemo={() => handleLoadDemo()}
             />
@@ -395,6 +402,7 @@ export default function App() {
           {state.activeStep === 'analysis' && state.analysis && (
             <StepCompetitionAnalysis
               analysis={state.analysis}
+              trace={state.aiTraces.analysis}
               onChangeAnalysis={handleAnalysisChange}
               onConfirmConflict={handleConfirmConflict}
               onNextStep={() => selectStep('team')}
@@ -419,6 +427,7 @@ export default function App() {
               skillGapSource={state.skillGapSource}
               isLoadingAi={pendingAction === 'skill-gap'}
               aiError={skillGapError}
+              trace={state.aiTraces.skillGaps}
               hasTasks={state.tasks.length > 0}
               onFallbackToDemo={state.isDemoMode ? undefined : () => handleLoadDemo('skillgap')}
               onRefreshWithAi={handleRefreshSkillGapWithAi}
@@ -436,6 +445,7 @@ export default function App() {
               planSource={state.planSource}
               isGeneratingAi={pendingAction === 'execution-plan'}
               aiError={planError}
+              trace={state.aiTraces.tasks}
               onFallbackToDemo={state.isDemoMode ? undefined : () => handleLoadDemo('plan')}
               onChangeTasks={handleTasksChange}
               onRegenerateWithAi={handleGeneratePlanWithAi}

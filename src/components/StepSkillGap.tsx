@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { AiFeedback } from './AiFeedback.tsx';
 import { StepHeader } from './StepHeader.tsx';
-import type { CompetitionAnalysis, SkillGapEntry, SkillGapStatus, TeamMember } from '../types/teampilot.ts';
+import type { AiTrace, CompetitionAnalysis, SkillGapEntry, SkillGapStatus, TeamMember } from '../types/teampilot.ts';
 import { getSkillLevelStatus, summarizeSkillGapRisk } from '../utils/teampilotLogic.ts';
 
 interface StepSkillGapProps {
@@ -20,6 +20,7 @@ interface StepSkillGapProps {
   skillGapSource: 'ai' | 'demo' | 'computed' | null;
   isLoadingAi: boolean;
   aiError: string | null;
+  trace?: AiTrace;
   hasTasks: boolean;
   onFallbackToDemo?: () => void;
   onRefreshWithAi: () => void;
@@ -60,6 +61,7 @@ export function StepSkillGap({
   skillGapSource,
   isLoadingAi,
   aiError,
+  trace,
   hasTasks,
   onFallbackToDemo,
   onRefreshWithAi,
@@ -94,6 +96,7 @@ export function StepSkillGap({
     <div className="space-y-6">
       <StepHeader
         title="Đối chiếu kỹ năng (Skill Gap)"
+        trace={trace}
         description={skillGapSource === 'ai' ? 'Ma trận từ hồ sơ đội · Giải thích từ AI' : skillGapSource === 'demo' ? 'Kết quả mẫu' : 'Đối chiếu theo hồ sơ đội'}
       >
         {canAnalyze && (

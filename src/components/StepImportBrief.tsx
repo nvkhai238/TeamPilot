@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, Loader2, Play, Upload } from 'lucide-react';
 import { StepHeader } from './StepHeader.tsx';
 import { DEMO_BRIEF_TEXT } from '../data/demoHackHustly.ts';
+import type { AiTrace } from '../types/teampilot.ts';
 import { hasPdfMarkers, MAX_PDF_BYTES, MAX_TEXT_CHARS } from '../utils/briefUpload.ts';
 
 interface StepImportBriefProps {
@@ -12,6 +13,7 @@ interface StepImportBriefProps {
   pdfBase64: string | null;
   isAnalyzing: boolean;
   errorMessage: string | null;
+  trace?: AiTrace;
   onAnalyzeWithAi: () => void;
   onLoadDemo: () => void;
 }
@@ -24,6 +26,7 @@ export function StepImportBrief({
   pdfBase64,
   isAnalyzing,
   errorMessage,
+  trace,
   onAnalyzeWithAi,
   onLoadDemo,
 }: StepImportBriefProps) {
@@ -94,7 +97,7 @@ export function StepImportBrief({
 
   return (
     <div className="space-y-5">
-      <StepHeader title="Nhập đề bài" description="Tải lên PDF hoặc dán đề bài để AI trích xuất yêu cầu, rubric và hạn nộp.">
+      <StepHeader title="Nhập đề bài" description="Tải lên PDF hoặc dán đề bài để AI trích xuất yêu cầu, rubric và hạn nộp." trace={trace}>
         <button
           type="button"
           onClick={onLoadDemo}
