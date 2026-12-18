@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ExtractedSkill, ExtractedSkillProfile, TeamMember } from '../types/teampilot.ts';
 import { fetchAiResult } from '../utils/aiRequest.ts';
+import { readPdfUpload, type PdfUpload } from '../utils/briefUpload.ts';
 import { mergeMemberSkill } from '../utils/teampilotLogic.ts';
 import { MAX_CV_TEXT_CHARS } from '../utils/teampilotValidation.ts';
 import { AiFeedback } from './AiFeedback.tsx';
@@ -18,21 +19,51 @@ interface MemberCvImportProps {
 export function MemberCvImport({ id, member, knownSkills, onApply }: MemberCvImportProps) {
   const textId = useId();
   const [text, setText] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [pdf, setPdf] = useState<PdfUpload | null>(null);
+  const [isReadingFile, setIsReadingFile] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const requestRef = useRef<AbortController | null>(null);
   useEffect(() => () => requestRef.current?.abort(), []);
 
+  const clearPdf = () => {
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    setPdf(null);
+    setReview(null);
+    setError(null);
+  };
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    setPdf(null);
+    setReview(null);
+    setError(null);
+    setIsReadingFile(true);
+    const result = await readPdfUpload(file);
+    if (fileInputRef.current?.files?.[0] !== file) return;
+    setIsReadingFile(false);
+    if ('error' in result) {
+      input.value = '';
+      setError(result.error);
+    } else {
+      setPdf(result);
+    }
+  };
+
+  const canAnalyze = !isLoading && !isReadingFile && Boolean(text.trim() || pdf);
   const analyze = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!text.trim() || requestRef.current) return;
+    if (!canAnalyze || requestRef.current) return;
     const controller = new AbortController();
     requestRef.current = controller;
     setIsLoading(true);
     setError(null);
     setReview(null);
-    const response = await fetchAiResult('extract-skills', { text: text.trim(), knownSkills }, 'profile', controller.signal);
+    const response = await fetchAiResult('extract-skills', { text: text.trim(), knownSkills, ...pdf }, 'profile', controller.signal);
     if (controller.signal.aborted) return;
     requestRef.current = null;
     setIsLoading(false);
@@ -62,7 +93,6 @@ export function MemberCvImport({ id, member, knownSkills, onApply }: MemberCvImp
         <textarea
           id={textId}
           rows={4}
-          required
           maxLength={MAX_CV_TEXT_CHARS}
           value={text}
           readOnly={isLoading}
@@ -74,10 +104,32 @@ export function MemberCvImport({ id, member, knownSkills, onApply }: MemberCvImp
           }}
           className="block w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
         />
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileInputRef}
+            id={`${textId}-pdf`}
+            type="file"
+            accept="application/pdf,.pdf"
+            aria-describedby={`${textId}-privacy`}
+            className="peer sr-only"
+            disabled={isLoading}
+            onChange={handleFileChange}
+          />
+          <label
+            htmlFor={`${textId}-pdf`}
+            className="action-secondary cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-blue-600 peer-disabled:pointer-events-none peer-disabled:opacity-50 dark:peer-focus-visible:outline-blue-400"
+          >
+            Chọn CV PDF
+          </label>
+          <span role="status" className="wrap-anywhere text-xs text-slate-600 dark:text-slate-400">
+            {isReadingFile ? 'Đang đọc tệp PDF...' : pdf?.fileName ?? 'Tối đa 3 MB'}
+          </span>
+          {pdf && <button type="button" className="action-secondary" disabled={isLoading} onClick={clearPdf}>Gỡ tệp</button>}
+        </div>
         <p id={`${textId}-privacy`} className="text-xs text-slate-600 dark:text-slate-400">
-          Chỉ dán CV giả lập. Nội dung được gửi đến dịch vụ AI để phân tích.
+          Chỉ dùng CV giả lập. Nội dung được gửi đến dịch vụ AI để phân tích.
         </p>
-        <button type="submit" disabled={isLoading || !text.trim()} className="action-secondary">
+        <button type="submit" disabled={!canAnalyze} className="action-secondary">
           {isLoading ? 'Đang phân tích…' : 'Phân tích CV'}
         </button>
       </form>

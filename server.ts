@@ -43,6 +43,45 @@ function sendGeminiError(res: express.Response, err: unknown, trace: AiTrace) {
   res.status(status).json({ error: message, code, trace });
 }
 
+function parsePdfUpload(body: Record<string, unknown>, res: express.Response) {
+  const pdfBase64 = typeof body.pdfBase64 === 'string' ? body.pdfBase64.trim() : '';
+  const fileName = typeof body.fileName === 'string' ? body.fileName.slice(0, 180) : undefined;
+
+  const cleanBase64 = pdfBase64.replace(/^data:application\/pdf;base64,/i, '');
+  if (pdfBase64) {
+    const buffer = Buffer.from(cleanBase64, 'base64');
+
+    if (buffer.length === 0) {
+      res.status(400).json({
+        error: 'Tệp PDF rỗng hoặc không đọc được.',
+        code: 'INVALID_PDF',
+      });
+      return null;
+    }
+    if (buffer.length > MAX_PDF_BYTES) {
+      res.status(413).json({
+        error: 'Kích thước tệp PDF vượt quá giới hạn 3 MB.',
+        code: 'FILE_TOO_LARGE',
+      });
+      return null;
+    }
+    // Check the encoding and the PDF header and end marker.
+    const canonicalBase64 = buffer.toString('base64');
+    if (
+      (cleanBase64 !== canonicalBase64 && cleanBase64 !== canonicalBase64.replace(/=+$/, '')) ||
+      !hasPdfMarkers(buffer.subarray(0, 8), buffer.subarray(-1024))
+    ) {
+      res.status(400).json({
+        error: 'Tệp tải lên không đúng định dạng PDF hợp lệ.',
+        code: 'INVALID_PDF',
+      });
+      return null;
+    }
+  }
+
+  return { pdfBase64: cleanBase64 || undefined, fileName };
+}
+
 export const analyzeBrief: express.RequestHandler = async (req, res) => {
   const trace = createAiTrace();
   try {
@@ -50,17 +89,6 @@ export const analyzeBrief: express.RequestHandler = async (req, res) => {
     const body = isRecord(payload) ? payload : {};
 
     const briefText = typeof body.briefText === 'string' ? body.briefText.trim() : '';
-    const pdfBase64 = typeof body.pdfBase64 === 'string' ? body.pdfBase64.trim() : '';
-    const fileName = typeof body.fileName === 'string' ? body.fileName.slice(0, 180) : undefined;
-
-    if (!briefText && !pdfBase64) {
-      res.status(400).json({
-        error: 'Vui lòng tải lên tệp PDF hoặc dán nội dung đề thi trước khi phân tích.',
-        code: 'EMPTY_INPUT',
-      });
-      return;
-    }
-
     if (briefText.length > MAX_TEXT_CHARS) {
       res.status(413).json({
         error: `Văn bản vượt quá giới hạn ${MAX_TEXT_CHARS.toLocaleString('vi-VN')} ký tự. Vui lòng rút gọn bớt phần phụ lục.`,
@@ -69,39 +97,17 @@ export const analyzeBrief: express.RequestHandler = async (req, res) => {
       return;
     }
 
-    const cleanBase64 = pdfBase64.replace(/^data:application\/pdf;base64,/i, '');
-    if (pdfBase64) {
-      const buffer = Buffer.from(cleanBase64, 'base64');
-
-      if (buffer.length === 0) {
-        res.status(400).json({
-          error: 'Tệp PDF rỗng hoặc không đọc được.',
-          code: 'INVALID_PDF',
-        });
-        return;
-      }
-      if (buffer.length > MAX_PDF_BYTES) {
-        res.status(413).json({
-          error: 'Kích thước tệp PDF vượt quá giới hạn 3 MB.',
-          code: 'FILE_TOO_LARGE',
-        });
-        return;
-      }
-      // Check the encoding and the PDF header and end marker.
-      const canonicalBase64 = buffer.toString('base64');
-      if (
-        (cleanBase64 !== canonicalBase64 && cleanBase64 !== canonicalBase64.replace(/=+$/, '')) ||
-        !hasPdfMarkers(buffer.subarray(0, 8), buffer.subarray(-1024))
-      ) {
-        res.status(400).json({
-          error: 'Tệp tải lên không đúng định dạng PDF hợp lệ.',
-          code: 'INVALID_PDF',
-        });
-        return;
-      }
+    const pdf = parsePdfUpload(body, res);
+    if (!pdf) return;
+    if (!briefText && !pdf.pdfBase64) {
+      res.status(400).json({
+        error: 'Vui lòng tải lên tệp PDF hoặc dán nội dung đề thi trước khi phân tích.',
+        code: 'EMPTY_INPUT',
+      });
+      return;
     }
 
-    const analysis = await analyzeBriefWithGemini({ briefText, pdfBase64: cleanBase64 || undefined, fileName }, trace);
+    const analysis = await analyzeBriefWithGemini({ briefText, ...pdf }, trace);
     res.json({ analysis, trace });
   } catch (err) {
     sendGeminiError(res, err, trace);
@@ -165,8 +171,10 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
     try {
       const body = isRecord(req.body) ? req.body : {};
       const text = typeof body.text === 'string' ? body.text.trim() : '';
-      if (!text) {
-        res.status(400).json({ error: 'Vui lòng dán CV hoặc mô tả bản thân.', code: 'EMPTY_INPUT' });
+      const pdf = parsePdfUpload(body, res);
+      if (!pdf) return;
+      if (!text && !pdf.pdfBase64) {
+        res.status(400).json({ error: 'Vui lòng chọn CV PDF, dán CV hoặc mô tả bản thân.', code: 'EMPTY_INPUT' });
         return;
       }
       if (text.length > MAX_CV_TEXT_CHARS) {
@@ -183,7 +191,9 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
         return;
       }
 
-      const profile = await extractSkillsWithGemini(text, knownSkills.map((name) => name.trim()), trace);
+      const profile = await extractSkillsWithGemini({
+        text, knownSkills: knownSkills.map((name) => name.trim()), ...pdf,
+      }, trace);
       res.json({ profile, trace });
     } catch (err) {
       sendGeminiError(res, err, trace);

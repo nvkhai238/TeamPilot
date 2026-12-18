@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowRight, Loader2, Play, Upload } from 'lucide-react';
 import { StepHeader } from './StepHeader.tsx';
 import { DEMO_BRIEF_TEXT } from '../data/demoHackHustly.ts';
 import type { AiTrace } from '../types/teampilot.ts';
-import { hasPdfMarkers, MAX_PDF_BYTES, MAX_TEXT_CHARS } from '../utils/briefUpload.ts';
+import { MAX_TEXT_CHARS, readPdfUpload } from '../utils/briefUpload.ts';
 
 interface StepImportBriefProps {
   rawBriefText: string;
@@ -42,51 +42,15 @@ export function StepImportBrief({
     onChangeUploadedFile(null, null);
     setFileError(null);
 
-    let validationError: string | null = null;
-    if (file.size === 0) {
-      validationError = 'Tệp PDF đang rỗng. Vui lòng chọn tệp hợp lệ.';
-    } else if (file.size > MAX_PDF_BYTES) {
-      validationError = 'Tệp vượt quá giới hạn 3 MB. Vui lòng nén nhỏ hơn hoặc dán văn bản.';
-    } else if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      validationError = 'Chỉ hỗ trợ tệp định dạng PDF (.pdf).';
-    }
-    if (validationError) {
-      input.value = '';
-      setFileError(validationError);
-      setIsReadingFile(false);
-      return;
-    }
-
-    const stillSelected = () => fileInputRef.current?.files?.[0] === file;
     setIsReadingFile(true);
-    try {
-      const [header, trailer] = await Promise.all([
-        file.slice(0, 8).arrayBuffer(),
-        file.slice(-1024).arrayBuffer(),
-      ]);
-      if (!stillSelected()) return;
-      if (!hasPdfMarkers(new Uint8Array(header), new Uint8Array(trailer))) {
-        throw new Error('Tệp tải lên không đúng định dạng PDF hợp lệ.');
-      }
-      const pdfDataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => typeof reader.result === 'string'
-          ? resolve(reader.result)
-          : reject();
-        reader.onerror = () => reject();
-        reader.readAsDataURL(file);
-      });
-      if (stillSelected()) {
-        onChangeUploadedFile(file.name, pdfDataUrl.slice(pdfDataUrl.indexOf(',') + 1));
-      }
-    } catch (err) {
-      if (stillSelected()) {
-        input.value = '';
-        setFileError(err instanceof Error ? err.message : 'Không đọc được tệp trên trình duyệt. Vui lòng thử lại.');
-        setIsReadingFile(false);
-      }
-    } finally {
-      if (stillSelected()) setIsReadingFile(false);
+    const result = await readPdfUpload(file);
+    if (fileInputRef.current?.files?.[0] !== file) return;
+    setIsReadingFile(false);
+    if ('error' in result) {
+      input.value = '';
+      setFileError(result.error);
+    } else {
+      onChangeUploadedFile(result.fileName, result.pdfBase64);
     }
   };
 
