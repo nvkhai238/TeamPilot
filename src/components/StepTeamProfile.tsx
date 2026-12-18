@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { ArrowRight, Trash2, UserPlus } from 'lucide-react';
+import { MemberCvImport } from './MemberCvImport.tsx';
+import { StepHeader } from './StepHeader.tsx';
 import type { RequiredSkill, TeamMember } from '../types/teampilot.ts';
-import { getMemberSkillLevel, normalizeSkillName } from '../utils/teampilotLogic.ts';
+import { getMemberSkillLevel, mergeMemberSkill, normalizeSkillName } from '../utils/teampilotLogic.ts';
 
 interface StepTeamProfileProps {
   members: TeamMember[];
   requiredSkills: RequiredSkill[];
   planningDays: number;
-  isDemoMode: boolean;
   onChangeMembers: (members: TeamMember[]) => void;
   onRunSkillGap: () => void;
 }
@@ -16,12 +17,12 @@ export function StepTeamProfile({
   members,
   requiredSkills,
   planningDays,
-  isDemoMode,
   onChangeMembers,
   onRunSkillGap,
 }: StepTeamProfileProps) {
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberRole, setNewMemberRole] = useState('');
+  const [cvMemberId, setCvMemberId] = useState<string | null>(null);
 
   const totalHoursPerDay = members.reduce(
     (sum, m) => sum + (Number(m.availableHoursPerDay) || 0),
@@ -29,7 +30,17 @@ export function StepTeamProfile({
   );
   const totalSprintCapacity = totalHoursPerDay * Math.max(1, planningDays);
 
-  const skillNames = requiredSkills.map((s) => s.name);
+  const requiredSkillNames = new Set(requiredSkills.map(({ name }) => normalizeSkillName(name)));
+  const knownSkills = new Map<string, string>();
+  if (cvMemberId) {
+    for (const name of [
+      ...requiredSkills.map((skill) => skill.name),
+      ...members.flatMap(({ skills }) => skills.map((skill) => skill.skillName)),
+    ]) {
+      const key = normalizeSkillName(name);
+      if (key && !knownSkills.has(key)) knownSkills.set(key, name);
+    }
+  }
 
   const updateMemberField = (memberId: string, patch: Partial<TeamMember>) => {
     onChangeMembers(
@@ -38,22 +49,8 @@ export function StepTeamProfile({
   };
 
   const updateMemberSkillLevel = (memberId: string, skillName: string, level: number) => {
-    onChangeMembers(
-      members.map((m) => {
-        if (m.id !== memberId) return m;
-        const targetNorm = normalizeSkillName(skillName);
-        const existingIdx = m.skills.findIndex(
-          (s) => normalizeSkillName(s.skillName) === targetNorm
-        );
-        const nextSkills = [...m.skills];
-        if (existingIdx >= 0) {
-          nextSkills[existingIdx] = { ...nextSkills[existingIdx], level };
-        } else {
-          nextSkills.push({ skillName, level });
-        }
-        return { ...m, skills: nextSkills };
-      })
-    );
+    const member = members.find(({ id }) => id === memberId);
+    if (member) updateMemberField(memberId, { skills: mergeMemberSkill(member.skills, skillName, level) });
   };
 
   const handleAddMember = (e: React.FormEvent) => {
@@ -62,12 +59,12 @@ export function StepTeamProfile({
     if (!trimmedName) return;
 
     const newMember: TeamMember = {
-      id: `mem-${Date.now()}`,
+      id: `mem-${crypto.randomUUID()}`,
       name: trimmedName,
       preferredRole: newMemberRole.trim() || 'Thành viên hỗ trợ',
       availableHoursPerDay: 5,
-      isSynthetic: isDemoMode,
-      skills: skillNames.map((skillName) => ({ skillName, level: 2 })),
+      isSynthetic: true,
+      skills: [],
     };
 
     onChangeMembers([...members, newMember]);
@@ -77,90 +74,51 @@ export function StepTeamProfile({
 
   const removeMember = (memberId: string) => {
     if (members.length <= 1) return;
+    if (cvMemberId === memberId) setCvMemberId(null);
     onChangeMembers(members.filter((m) => m.id !== memberId));
+  };
+
+  const addMemberSkill = (event: React.FormEvent<HTMLFormElement>, member: TeamMember) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const input = form.querySelector<HTMLInputElement>('input[name="skillName"]');
+    if (!input) return;
+    const skillName = input.value.trim();
+    const normalized = normalizeSkillName(skillName);
+    if (!normalized || requiredSkillNames.has(normalized) ||
+      member.skills.some((skill) => normalizeSkillName(skill.skillName) === normalized)) {
+      input.setCustomValidity(normalized ? 'Kỹ năng này đã có trong danh sách.' : 'Nhập tên kỹ năng.');
+      input.reportValidity();
+      return;
+    }
+    updateMemberSkillLevel(member.id, skillName, 1);
+    form.reset();
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <span>{members.length} thành viên</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
-              Quỹ giờ đội: {totalHoursPerDay}h/ngày ({totalSprintCapacity}h trong {planningDays} ngày)
-            </span>
-            {isDemoMode && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-medium text-amber-700 dark:text-amber-300">Dữ liệu giả lập</span>
-              </>
-            )}
-          </div>
-          <h1 className="mt-1 text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
-            Hồ sơ năng lực & quỹ giờ của đội
-          </h1>
-        </div>
-        <button
-          type="button"
-          onClick={onRunSkillGap}
-          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 dark:hover:bg-blue-500 whitespace-nowrap shrink-0"
-        >
-          <span>Đối chiếu Skill Gap</span>
-          <ArrowRight className="h-4 w-4" />
-        </button>
-      </div>
+      <StepHeader title="Hồ sơ đội" description={
+        members.length > 0 && <>
+          {members.length} thành viên · {totalHoursPerDay} giờ/ngày · {totalSprintCapacity} giờ trong {planningDays} ngày
+        </>
+      }>
+        {members.length > 0 && (
+          <button type="button" onClick={onRunSkillGap} className="action-primary">
+            Đối chiếu Skill Gap <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+          </button>
+        )}
+      </StepHeader>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <form onSubmit={handleAddMember} className="grid gap-3 sm:grid-cols-12 sm:items-end">
-          <div className="sm:col-span-4">
-            <label htmlFor="new-member-name" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Tên thành viên (dùng tên giả lập khi demo)
-            </label>
-            <input
-              id="new-member-name"
-              type="text"
-              value={newMemberName}
-              onChange={(e) => setNewMemberName(e.target.value)}
-              placeholder="Ví dụ: Khánh Linh (Giả lập)"
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-            />
-          </div>
-          <div className="sm:col-span-5">
-            <label htmlFor="new-member-role" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Vai trò mong muốn
-            </label>
-            <input
-              id="new-member-role"
-              type="text"
-              value={newMemberRole}
-              onChange={(e) => setNewMemberRole(e.target.value)}
-              placeholder="Ví dụ: Video & Storytelling"
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-            />
-          </div>
-          <div className="sm:col-span-3">
-            <button
-              type="submit"
-              disabled={!newMemberName.trim()}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
-            >
-              <UserPlus className="h-4 w-4" />
-              <span>Thêm thành viên</span>
-            </button>
-          </div>
-        </form>
-      </section>
-
-      <div className="grid gap-4 md:grid-cols-2">
+      <section className="grid gap-4 md:grid-cols-2" aria-label="Thành viên">
         {members.map((member) => (
           <section
             key={member.id}
-            className="flex flex-col justify-between space-y-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+            aria-label={member.name}
+            className="flex flex-col justify-between space-y-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5"
           >
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-2">
-                <div className="grid flex-1 gap-2 sm:grid-cols-2">
+                <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
                   <div>
                     <label
                       htmlFor={`name-${member.id}`}
@@ -207,7 +165,19 @@ export function StepTeamProfile({
                 </button>
               </div>
 
-              <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/60">
+              <label className="block text-xs text-slate-500 dark:text-slate-400">
+                Mục tiêu cá nhân
+                <input
+                  type="text"
+                  maxLength={300}
+                  placeholder="Ví dụ: Tập trình bày demo trước ban giám khảo"
+                  value={member.goal ?? ''}
+                  onChange={(event) => updateMemberField(member.id, { goal: event.target.value })}
+                  className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                />
+              </label>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/60">
                 <label htmlFor={`hours-${member.id}`} className="font-medium text-slate-700 dark:text-slate-300">
                   Số giờ rảnh mỗi ngày
                 </label>
@@ -215,14 +185,15 @@ export function StepTeamProfile({
                   <input
                     id={`hours-${member.id}`}
                     type="number"
-                    min={1}
-                    max={16}
+                    min={0}
+                    max={24}
+                    step={0.5}
                     value={member.availableHoursPerDay}
                     onChange={(e) =>
                       updateMemberField(member.id, {
                         availableHoursPerDay: Math.max(
-                          1,
-                          Math.min(16, Number(e.target.value) || 1)
+                          0,
+                          Math.min(24, Number(e.target.value) || 0)
                         ),
                       })
                     }
@@ -235,52 +206,125 @@ export function StepTeamProfile({
               </div>
 
               <div className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
-                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  Đánh giá kỹ năng theo yêu cầu đề (mức 1 đến 5)
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Kỹ năng (mức 1 đến 5)</div>
+                  <button
+                    type="button"
+                    aria-expanded={cvMemberId === member.id}
+                    aria-controls={cvMemberId === member.id ? `cv-${member.id}` : undefined}
+                    onClick={() => setCvMemberId(cvMemberId === member.id ? null : member.id)}
+                    className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                  >
+                    Điền từ CV
+                  </button>
                 </div>
+                {cvMemberId === member.id && (
+                  <MemberCvImport
+                    id={`cv-${member.id}`}
+                    member={member}
+                    knownSkills={[...knownSkills.values()]}
+                    onApply={(patch) => {
+                      updateMemberField(member.id, patch);
+                      setCvMemberId(null);
+                    }}
+                  />
+                )}
                 <div className="space-y-2">
-                  {skillNames.map((skillName) => {
-                    const currentLevel = getMemberSkillLevel(member, skillName) || 1;
+                  {[
+                    ...requiredSkills.map(({ id, name }) => ({ id, skillName: name, additional: false })),
+                    ...member.skills
+                      .filter(({ skillName }) => !requiredSkillNames.has(normalizeSkillName(skillName)))
+                      .map(({ skillName }) => ({ id: skillName, skillName, additional: true })),
+                  ].map(({ id, skillName, additional }) => {
+                    const currentLevel = getMemberSkillLevel(member, skillName);
                     return (
                       <div
-                        key={skillName}
-                        className="flex items-center justify-between gap-2 text-xs"
+                        key={id}
+                        className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm"
                       >
-                        <span className="truncate font-medium text-slate-800 dark:text-slate-200" title={skillName}>
+                        <span className="min-w-0 wrap-anywhere font-medium text-slate-800 dark:text-slate-200">
                           {skillName}
                         </span>
-                        <div className="flex items-center gap-1 shrink-0" role="group" aria-label={`${skillName} của ${member.name}`}>
-                          {[1, 2, 3, 4, 5].map((lv) => (
+                        <div className="flex shrink-0 items-center gap-1">
+                          <select
+                            value={currentLevel}
+                            onChange={(event) => updateMemberSkillLevel(member.id, skillName, Number(event.target.value))}
+                            aria-label={`Mức ${skillName} của ${member.name}`}
+                            className="min-h-9 rounded-md border border-slate-300 bg-white px-2 text-sm font-semibold tabular-nums text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                          >
+                            <option value={0} disabled>Chưa đặt</option>
+                            {[1, 2, 3, 4, 5].map((level) => <option key={level} value={level}>{level}/5</option>)}
+                          </select>
+                          {additional && (
                             <button
-                              key={lv}
                               type="button"
-                              onClick={() => updateMemberSkillLevel(member.id, skillName, lv)}
-                              aria-label={`${skillName} mức ${lv}`}
-                              aria-pressed={currentLevel === lv}
-                              className={`h-7 w-7 rounded-md font-mono text-xs font-semibold tabular-nums transition-colors ${
-                                currentLevel === lv
-                                  ? 'bg-blue-600 text-white'
-                                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800'
-                              }`}
+                              aria-label={`Xóa kỹ năng ${skillName} của ${member.name}`}
+                              className="rounded p-2 text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
+                              onClick={() => updateMemberField(member.id, { skills: member.skills.filter((skill) => skill.skillName !== skillName) })}
                             >
-                              {lv}
+                              <Trash2 className="h-3.5 w-3.5" />
                             </button>
-                          ))}
+                          )}
                         </div>
                       </div>
                     );
                   })}
-                  {skillNames.length === 0 && (
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      Chưa có kỹ năng yêu cầu từ bước phân tích đề.
-                    </div>
-                  )}
                 </div>
+                <form className="flex items-center gap-2" onSubmit={(event) => addMemberSkill(event, member)}>
+                  <input name="skillName" required placeholder="Tên kỹ năng"
+                    aria-label={`Kỹ năng mới của ${member.name}`}
+                    onInput={(event) => event.currentTarget.setCustomValidity('')}
+                    className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900" />
+                  <button type="submit" className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">
+                    Thêm kỹ năng
+                  </button>
+                </form>
               </div>
             </div>
           </section>
         ))}
-      </div>
+      </section>
+      <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5">
+        {!members.length && <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">Thêm thành viên đầu tiên để đối chiếu kỹ năng.</p>}
+        <form onSubmit={handleAddMember} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+          <div>
+            <label htmlFor="new-member-name" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Tên thành viên giả lập
+            </label>
+            <input
+              id="new-member-name"
+              type="text"
+              value={newMemberName}
+              onChange={(e) => setNewMemberName(e.target.value)}
+              placeholder="Ví dụ: Khánh Linh (Giả lập)"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
+            />
+          </div>
+          <div>
+            <label htmlFor="new-member-role" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Vai trò mong muốn
+            </label>
+            <input
+              id="new-member-role"
+              type="text"
+              value={newMemberRole}
+              onChange={(e) => setNewMemberRole(e.target.value)}
+              placeholder="Ví dụ: Video & Storytelling"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
+            />
+          </div>
+          <div>
+            <button
+              type="submit"
+              disabled={!newMemberName.trim()}
+              className={members.length ? 'action-secondary w-full' : 'action-primary w-full'}
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>Thêm thành viên</span>
+            </button>
+          </div>
+        </form>
+      </section>
     </div>
   );
 }

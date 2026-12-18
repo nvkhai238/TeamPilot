@@ -14,6 +14,7 @@ export interface RubricCriterion {
   weight: number;
   description: string;
   sourceQuote?: string;
+  sourcePage?: number;
 }
 
 export interface DeliverableItem {
@@ -22,6 +23,7 @@ export interface DeliverableItem {
   requirement: string;
   optional?: boolean;
   sourceQuote?: string;
+  sourcePage?: number;
 }
 
 export interface DeadlineItem {
@@ -29,6 +31,8 @@ export interface DeadlineItem {
   label: string;
   datetime: string;
   source: string;
+  sourceQuote?: string;
+  sourcePage?: number;
   isConflict?: boolean;
 }
 
@@ -40,6 +44,7 @@ export interface RequiredSkill {
   linkedRubricNames: string[];
   importance: string;
   sourceQuote?: string;
+  sourcePage?: number;
 }
 
 export interface BriefConflict {
@@ -57,8 +62,12 @@ export interface CompetitionAnalysis {
   competitionName: string;
   track: string;
   objectives: string[];
+  objectiveSourceQuotes?: string[];
+  objectiveSourcePages?: (number | null)[];
   deliverables: DeliverableItem[];
   rules: string[];
+  ruleSourceQuotes?: string[];
+  ruleSourcePages?: (number | null)[];
   rubric: RubricCriterion[];
   deadlines: DeadlineItem[];
   requiredSkills: RequiredSkill[];
@@ -74,10 +83,22 @@ export interface MemberSkill {
   level: number; // 1 to 5
 }
 
+export interface ExtractedSkill extends MemberSkill {
+  evidence: string;
+}
+
+export interface ExtractedSkillProfile {
+  name?: string;
+  preferredRole?: string;
+  availableHoursPerDay?: number;
+  skills: ExtractedSkill[];
+}
+
 export interface TeamMember {
   id: string;
   name: string;
   preferredRole: string;
+  goal?: string;
   availableHoursPerDay: number;
   skills: MemberSkill[];
   isSynthetic?: boolean;
@@ -136,6 +157,7 @@ export interface ExecutionTask {
   requiredSkillName: string;
   requiredSkillLevel: number;
   assignmentReason: AssignmentReason;
+  assignmentChangedManually?: boolean;
   status: TaskStatus;
 }
 
@@ -163,7 +185,6 @@ export interface MemberWorkloadSummary {
 }
 
 export interface TaskReassignmentWarning {
-  taskId: string;
   isOverloaded: boolean;
   isSkillMismatch: boolean;
   assigneeAssignedHours: number;
@@ -171,6 +192,27 @@ export interface TaskReassignmentWarning {
   memberSkillLevel: number;
   requiredSkillLevel: number;
   messages: string[];
+}
+
+export type AiProvider = '9router' | 'Gemini' | 'OpenRouter' | 'Groq';
+
+export interface AiTraceStep {
+  provider: AiProvider;
+  model: string;
+  keyIndex?: number;
+  status: number | 'network_error' | 'timeout';
+  latencyMs: number;
+  jsonFallback: boolean;
+  outcome: 'ok' | 'http_error' | 'empty' | 'network_error';
+}
+
+export interface AiTrace {
+  steps: AiTraceStep[];
+  totalMs: number;
+  finalProvider: AiProvider | null;
+  finalModel: string | null;
+  attempts: { attempt: 1 | 2; validation: 'passed' | 'failed' }[];
+  usedFallback: boolean;
 }
 
 export interface TeamPilotWorkspaceState {
@@ -184,6 +226,8 @@ export interface TeamPilotWorkspaceState {
   skillGapSource: 'ai' | 'demo' | 'computed' | null;
   tasks: ExecutionTask[];
   planSource: 'ai' | 'demo' | null;
+  planNeedsReview: boolean;
+  aiTraces: Partial<Record<'analysis' | 'skillGaps' | 'tasks', AiTrace>>;
   submissionChecklist: SubmissionItem[];
   internalDeadline: string;
   lastSavedAt: string | null;
