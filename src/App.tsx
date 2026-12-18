@@ -11,13 +11,12 @@ import { StepSubmissionGuardian } from './components/StepSubmissionGuardian.tsx'
 import { StepTeamProfile } from './components/StepTeamProfile.tsx';
 import { createDemoState, createEmptyState, restoreWorkspace, serializeWorkspace, updateWorkspaceAnalysis } from './utils/workspaceState.ts';
 import { buildWorkspaceMarkdown } from './utils/workspaceMarkdown.ts';
-import { isAiTrace, isCompetitionAnalysis, isExecutionTask, isList, isRecord, isSkillGapEntry, isUniqueRows } from './utils/teampilotValidation.ts';
+import { fetchAiResult, type AiAction, type AiResults } from './utils/aiRequest.ts';
 import type {
   AiTrace,
   AppStep,
   CompetitionAnalysis,
   ExecutionTask,
-  SkillGapEntry,
   SubmissionItem,
   TeamMember,
   TeamPilotWorkspaceState,
@@ -32,19 +31,6 @@ const STORAGE_KEY = 'hustly_teampilot_workspace_v1';
 const THEME_STORAGE_KEY = 'hustly_teampilot_theme_v1';
 
 type ThemeMode = 'light' | 'dark';
-type AiAction = 'analyze-brief' | 'skill-gap' | 'execution-plan';
-
-interface AiResults {
-  analysis: CompetitionAnalysis;
-  skillGaps: SkillGapEntry[];
-  tasks: ExecutionTask[];
-}
-
-const aiResultChecks: { [Key in keyof AiResults]: (value: unknown) => value is AiResults[Key] } = {
-  analysis: isCompetitionAnalysis,
-  skillGaps: (value): value is SkillGapEntry[] => isList(value, isSkillGapEntry),
-  tasks: (value): value is ExecutionTask[] => isUniqueRows(value, isExecutionTask),
-};
 
 function loadInitialTheme(): ThemeMode {
   try {
@@ -145,8 +131,8 @@ export default function App() {
     setState(createEmptyState());
   };
 
-  const runAiRequest = async <Key extends keyof AiResults,>(
-    action: AiAction,
+  const runAiRequest = async <Key extends Exclude<keyof AiResults, 'profile'>,>(
+    action: Exclude<AiAction, 'extract-skills'>,
     body: object,
     key: Key,
     showError: (message: string | null) => void,
@@ -159,24 +145,14 @@ export default function App() {
     showError(null);
 
     try {
-      const response = await fetch(`/api/ai/${action}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-      const payload: unknown = await response.json().catch(() => null);
+      const response = await fetchAiResult(action, body, key, controller.signal);
       if (controller.signal.aborted) return;
-      const result = isRecord(payload) ? payload[key] : undefined;
-      const candidate = isRecord(payload) ? payload.trace : undefined;
-      const trace = isAiTrace(candidate) ? candidate : undefined;
-      if (!response.ok || !aiResultChecks[key](result)) {
-        if (trace) setState((prev) => ({ ...prev, aiTraces: { ...prev.aiTraces, [key]: trace } }));
-        const error = isRecord(payload) ? payload.error : undefined;
-        showError(typeof error === 'string' ? error : 'Máy chủ không trả về kết quả AI hợp lệ. Vui lòng thử lại.');
+      if ('error' in response) {
+        if (response.trace) setState((prev) => ({ ...prev, aiTraces: { ...prev.aiTraces, [key]: response.trace } }));
+        showError(response.error);
         return;
       }
-      applyResult(result, trace);
+      applyResult(response.result, response.trace);
     } catch {
       if (!controller.signal.aborted) {
         showError('Không kết nối được với máy chủ. Vui lòng thử lại.');

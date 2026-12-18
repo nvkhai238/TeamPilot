@@ -61,7 +61,7 @@ test('AI routes share a rate limit and reject requests before parsing the body',
     assert.equal(response.status, 400);
   }
 
-  const limited = await post('execution-plan', '{', 21);
+  const limited = await post('extract-skills', '{', 21);
   assert.equal(limited.status, 429);
   assert.equal(limited.headers.get('retry-after'), '60');
   assert.deepEqual(limited.json(), {
@@ -155,6 +155,87 @@ test('invalid nested payloads are rejected before reaching an AI provider', asyn
     assert.equal(result.json().code, 'INVALID_PAYLOAD');
   }
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('CV extraction validates text and known skills before calling AI', async (t) => {
+  const savedEnv = process.env;
+  process.env = { GEMINI_API_KEY: 'stub' };
+  t.after(() => { process.env = savedEnv; });
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected provider request'); });
+  const request = startTestApp();
+  for (const [body, status, code] of [
+    [{ text: ' \n ' }, 400, 'EMPTY_INPUT'],
+    [{ text: 'a'.repeat(12001) }, 413, 'TEXT_TOO_LARGE'],
+    [{ text: 'React', knownSkills: ['React', 1] }, 400, 'INVALID_PAYLOAD'],
+  ] as const) {
+    const response = await request('/api/ai/extract-skills', JSON.stringify(body));
+    assert.equal(response.status, status);
+    assert.equal(response.json().code, code);
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('CV extraction drops invalid skills and merges normalized duplicates with their evidence', async (t) => {
+  const savedEnv = process.env;
+  process.env = { GEMINI_API_KEY: 'stub' };
+  t.after(() => { process.env = savedEnv; });
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    choices: [{ message: { content: JSON.stringify({
+      name: ' An ', preferredRole: ' Lập trình viên ', availableHoursPerDay: 25,
+      skills: [
+        { skillName: 'react js', level: 1, evidence: 'Học React' },
+        { skillName: ' REACT.JS ', level: 3, evidence: ' Làm ứng dụng React ' },
+        { skillName: 'CSS', level: 2.5, evidence: 'CSS' },
+        { skillName: 'HTML', level: '2', evidence: 'HTML' },
+        { skillName: 'Node', level: 0, evidence: 'Node' },
+        { skillName: 'SQL', level: 6, evidence: 'SQL' },
+        { skillName: ' ', level: 2, evidence: 'CSS' },
+        { skillName: 'Git', level: 2, evidence: 42 },
+        { skillName: 'Docker', level: 2, evidence: 'Triển khai Docker' },
+      ],
+    }) } }],
+  }));
+  const response = await startTestApp()('/api/ai/extract-skills', JSON.stringify({
+    text: '  An. Học React. Làm ứng dụng React. CSS HTML Node SQL Git.  ', knownSkills: ['React.js'],
+  }));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(response.json().profile, {
+    name: 'An', preferredRole: 'Lập trình viên',
+    skills: [{ skillName: 'React.js', level: 3, evidence: 'Làm ứng dụng React' }],
+  });
+  assert.equal((response.json().trace as { finalProvider: string }).finalProvider, 'Gemini');
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('CV extraction caps the number of usable skills at 12', async (t) => {
+  const savedEnv = process.env;
+  process.env = { GEMINI_API_KEY: 'stub' };
+  t.after(() => { process.env = savedEnv; });
+  const skillNames = ['HTML', 'CSS', 'React', 'Git', 'Docker', 'SQL', 'Redis', 'Python', 'Go', 'Java', 'Rust', 'Ruby', 'Kotlin'];
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    choices: [{ message: { content: JSON.stringify({
+      skills: skillNames.map((skillName) => ({ skillName, level: 2, evidence: skillName })),
+    }) } }],
+  }));
+  const text = skillNames.join(' ').padEnd(12000, '.') + '  ';
+  const response = await startTestApp()('/api/ai/extract-skills', JSON.stringify({ text }));
+  assert.equal(response.status, 200);
+  const profile = response.json().profile as { skills: { skillName: string }[] };
+  assert.deepEqual(profile.skills.map(({ skillName }) => skillName), skillNames.slice(0, 12));
+});
+
+test('CV extraction returns INVALID_AI_SCHEMA if no usable skills remain after retry', async (t) => {
+  const savedEnv = process.env;
+  process.env = { GEMINI_API_KEY: 'stub' };
+  t.after(() => { process.env = savedEnv; });
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    choices: [{ message: { content: '{"skills":[{"skillName":"CSS","level":9,"evidence":"Học CSS"}]}' } }],
+  }));
+  const response = await startTestApp()('/api/ai/extract-skills', JSON.stringify({ text: 'Học CSS' }));
+  assert.equal(response.status, 502);
+  assert.equal(response.json().code, 'INVALID_AI_SCHEMA');
+  assert.equal(fetch.mock.callCount(), 2);
 });
 
 test('execution plan accepts the brief and team fields that the UI can edit', async (t) => {

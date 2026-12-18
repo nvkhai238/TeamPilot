@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { ArrowRight, Trash2, UserPlus } from 'lucide-react';
+import { MemberCvImport } from './MemberCvImport.tsx';
 import { StepHeader } from './StepHeader.tsx';
 import type { RequiredSkill, TeamMember } from '../types/teampilot.ts';
-import { getMemberSkillLevel, normalizeSkillName } from '../utils/teampilotLogic.ts';
+import { getMemberSkillLevel, mergeMemberSkill, normalizeSkillName } from '../utils/teampilotLogic.ts';
 
 interface StepTeamProfileProps {
   members: TeamMember[];
@@ -21,6 +22,7 @@ export function StepTeamProfile({
 }: StepTeamProfileProps) {
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberRole, setNewMemberRole] = useState('');
+  const [cvMemberId, setCvMemberId] = useState<string | null>(null);
 
   const totalHoursPerDay = members.reduce(
     (sum, m) => sum + (Number(m.availableHoursPerDay) || 0),
@@ -29,6 +31,16 @@ export function StepTeamProfile({
   const totalSprintCapacity = totalHoursPerDay * Math.max(1, planningDays);
 
   const requiredSkillNames = new Set(requiredSkills.map(({ name }) => normalizeSkillName(name)));
+  const knownSkills = new Map<string, string>();
+  if (cvMemberId) {
+    for (const name of [
+      ...requiredSkills.map((skill) => skill.name),
+      ...members.flatMap(({ skills }) => skills.map((skill) => skill.skillName)),
+    ]) {
+      const key = normalizeSkillName(name);
+      if (key && !knownSkills.has(key)) knownSkills.set(key, name);
+    }
+  }
 
   const updateMemberField = (memberId: string, patch: Partial<TeamMember>) => {
     onChangeMembers(
@@ -37,22 +49,8 @@ export function StepTeamProfile({
   };
 
   const updateMemberSkillLevel = (memberId: string, skillName: string, level: number) => {
-    onChangeMembers(
-      members.map((m) => {
-        if (m.id !== memberId) return m;
-        const targetNorm = normalizeSkillName(skillName);
-        const existingIdx = m.skills.findIndex(
-          (s) => normalizeSkillName(s.skillName) === targetNorm
-        );
-        const nextSkills = [...m.skills];
-        if (existingIdx >= 0) {
-          nextSkills[existingIdx] = { ...nextSkills[existingIdx], level };
-        } else {
-          nextSkills.push({ skillName, level });
-        }
-        return { ...m, skills: nextSkills };
-      })
-    );
+    const member = members.find(({ id }) => id === memberId);
+    if (member) updateMemberField(memberId, { skills: mergeMemberSkill(member.skills, skillName, level) });
   };
 
   const handleAddMember = (e: React.FormEvent) => {
@@ -76,6 +74,7 @@ export function StepTeamProfile({
 
   const removeMember = (memberId: string) => {
     if (members.length <= 1) return;
+    if (cvMemberId === memberId) setCvMemberId(null);
     onChangeMembers(members.filter((m) => m.id !== memberId));
   };
 
@@ -195,9 +194,29 @@ export function StepTeamProfile({
               </div>
 
               <div className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
-                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  Kỹ năng (mức 1 đến 5)
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Kỹ năng (mức 1 đến 5)</div>
+                  <button
+                    type="button"
+                    aria-expanded={cvMemberId === member.id}
+                    aria-controls={cvMemberId === member.id ? `cv-${member.id}` : undefined}
+                    onClick={() => setCvMemberId(cvMemberId === member.id ? null : member.id)}
+                    className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                  >
+                    Điền từ CV
+                  </button>
                 </div>
+                {cvMemberId === member.id && (
+                  <MemberCvImport
+                    id={`cv-${member.id}`}
+                    member={member}
+                    knownSkills={[...knownSkills.values()]}
+                    onApply={(patch) => {
+                      updateMemberField(member.id, patch);
+                      setCvMemberId(null);
+                    }}
+                  />
+                )}
                 <div className="space-y-2">
                   {[
                     ...requiredSkills.map(({ id, name }) => ({ id, skillName: name, additional: false })),

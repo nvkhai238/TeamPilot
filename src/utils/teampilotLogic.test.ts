@@ -8,6 +8,7 @@ import {
   evaluateSubmissionReadiness,
   buildSubmissionChecklistFromAnalysis,
   getMemberSkillLevel,
+  mergeMemberSkill,
   reconcileTaskAssignments,
   suggestInternalDeadline,
   summarizeSkillGapRisk,
@@ -21,6 +22,19 @@ import {
   DEMO_TASKS,
   DEMO_SUBMISSION_CHECKLIST,
 } from '../data/demoHackHustly.ts';
+
+test('mergeMemberSkill keeps the higher level unless the review explicitly changes it', () => {
+  const skills = [{ skillName: 'Thiết kế', level: 4 }, { skillName: 'React', level: 2 }];
+  assert.deepEqual(mergeMemberSkill(skills, 'thiet ke', 2, true), skills);
+  assert.deepEqual(mergeMemberSkill(skills, 'thiet ke', 5, true), [
+    { skillName: 'Thiết kế', level: 5 }, { skillName: 'React', level: 2 },
+  ]);
+  assert.deepEqual(mergeMemberSkill(skills, 'thiet ke', 1), [
+    { skillName: 'Thiết kế', level: 1 }, { skillName: 'React', level: 2 },
+  ]);
+  assert.deepEqual(mergeMemberSkill(skills, 'SQL', 2, true), [...skills, { skillName: 'SQL', level: 2 }]);
+  assert.equal(skills[0].level, 4);
+});
 
 test('computeSkillGapMatrix detects deliberate Video Editing gap in HACK@HUSTLY demo', () => {
   const matrix = computeSkillGapMatrix(

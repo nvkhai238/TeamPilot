@@ -3,6 +3,7 @@ import type {
   ChecklistStatus,
   CompetitionAnalysis,
   ExecutionTask,
+  MemberSkill,
   MemberWorkloadSummary,
   RequiredSkill,
   RubricCriterion,
@@ -25,6 +26,27 @@ export function normalizeSkillName(name: string): string {
     .replace(/đ/g, 'd')
     .replace(/[^\p{L}\p{N}+#]+/gu, ' ')
     .trim();
+}
+
+export function mergeMemberSkill(
+  skills: MemberSkill[], skillName: string, level: number, keepHigherLevel = false,
+): MemberSkill[] {
+  const target = normalizeSkillName(skillName);
+  const merged: MemberSkill[] = [];
+  let match: MemberSkill | undefined;
+  for (const skill of skills) {
+    if (normalizeSkillName(skill.skillName) !== target) {
+      merged.push(skill);
+      continue;
+    }
+    if (!match) {
+      match = { skillName: skill.skillName, level };
+      merged.push(match);
+    }
+    if (keepHigherLevel) match.level = Math.max(match.level, skill.level);
+  }
+  if (!match) merged.push({ skillName, level });
+  return merged;
 }
 
 export function getMemberSkillLevel(member: TeamMember, skillName: string): number {

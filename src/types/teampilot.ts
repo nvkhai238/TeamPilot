@@ -77,6 +77,17 @@ export interface MemberSkill {
   level: number; // 1 to 5
 }
 
+export interface ExtractedSkill extends MemberSkill {
+  evidence: string;
+}
+
+export interface ExtractedSkillProfile {
+  name?: string;
+  preferredRole?: string;
+  availableHoursPerDay?: number;
+  skills: ExtractedSkill[];
+}
+
 export interface TeamMember {
   id: string;
   name: string;

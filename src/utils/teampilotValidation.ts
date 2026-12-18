@@ -1,6 +1,6 @@
 import type {
   AiProvider, AiTrace, AiTraceStep, AssignmentReason, BriefConflict, CompetitionAnalysis, DeadlineItem, DeliverableItem, ExecutionTask,
-  MemberSkill, RequiredSkill, RubricCriterion, SkillGapEntry, SubmissionItem, TeamMember,
+  ExtractedSkill, ExtractedSkillProfile, MemberSkill, RequiredSkill, RubricCriterion, SkillGapEntry, SubmissionItem, TeamMember,
 } from '../types/teampilot.ts';
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -127,6 +127,22 @@ export function isTeamMember(value: unknown): value is TeamMember {
   return isRecord(value) && isText(value.id) && typeof value.name === 'string' &&
     typeof value.preferredRole === 'string' && isNumberInRange(value.availableHoursPerDay, 0, 24) &&
     isList(value.skills, isMemberSkill) && (value.isSynthetic === undefined || typeof value.isSynthetic === 'boolean');
+}
+
+export const MAX_CV_TEXT_CHARS = 12_000;
+export const MAX_EXTRACTED_SKILLS = 12;
+export const MAX_SKILL_EVIDENCE_CHARS = 240;
+
+export function isExtractedSkill(value: unknown): value is ExtractedSkill {
+  return isRecord(value) && isText(value.skillName) && isSkillLevel(value.level) &&
+    isText(value.evidence) && value.evidence.trim().length <= MAX_SKILL_EVIDENCE_CHARS;
+}
+
+export function isExtractedSkillProfile(value: unknown): value is ExtractedSkillProfile {
+  return isRecord(value) && (value.name === undefined || isText(value.name)) &&
+    (value.preferredRole === undefined || isText(value.preferredRole)) &&
+    (value.availableHoursPerDay === undefined || isNumberInRange(value.availableHoursPerDay, 0, 24)) &&
+    isList(value.skills, isExtractedSkill) && value.skills.length > 0 && value.skills.length <= MAX_EXTRACTED_SKILLS;
 }
 
 function isHolder(value: unknown): value is SkillGapEntry['holders'][number] {

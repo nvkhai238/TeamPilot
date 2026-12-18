@@ -7,12 +7,13 @@ import {
   analyzeBriefWithGemini,
   analyzeSkillGapWithGemini,
   createAiTrace,
+  extractSkillsWithGemini,
   generateExecutionPlanWithGemini,
   getConfiguredProviderNames,
   mapGeminiError,
 } from './src/server/geminiService.ts';
 import { hasPdfMarkers, MAX_PDF_BYTES, MAX_TEXT_CHARS } from './src/utils/briefUpload.ts';
-import { isCompetitionAnalysis, isList, isRecord, isSkillGapEntry, isTeamMember, isUniqueRows } from './src/utils/teampilotValidation.ts';
+import { isCompetitionAnalysis, isList, isRecord, isSkillGapEntry, isTeamMember, isText, isUniqueRows, MAX_CV_TEXT_CHARS } from './src/utils/teampilotValidation.ts';
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 20;
@@ -157,6 +158,36 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
 
   app.use('/api/ai', express.json({ limit: '4mb' }));
   app.post('/api/ai/analyze-brief', analyzeBrief);
+
+  app.post('/api/ai/extract-skills', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const trace = createAiTrace();
+    try {
+      const body = isRecord(req.body) ? req.body : {};
+      const text = typeof body.text === 'string' ? body.text.trim() : '';
+      if (!text) {
+        res.status(400).json({ error: 'Vui lòng dán CV hoặc mô tả bản thân.', code: 'EMPTY_INPUT' });
+        return;
+      }
+      if (text.length > MAX_CV_TEXT_CHARS) {
+        res.status(413).json({
+          error: `CV hoặc mô tả bản thân vượt quá ${MAX_CV_TEXT_CHARS.toLocaleString('vi-VN')} ký tự. Vui lòng rút gọn nội dung.`,
+          code: 'TEXT_TOO_LARGE',
+        });
+        return;
+      }
+      const knownSkills = body.knownSkills === undefined ? [] : body.knownSkills;
+      if (!isList(knownSkills, isText)) {
+        res.status(400).json({ error: 'Danh sách kỹ năng đã biết không hợp lệ.', code: 'INVALID_PAYLOAD' });
+        return;
+      }
+
+      const profile = await extractSkillsWithGemini(text, knownSkills.map((name) => name.trim()), trace);
+      res.json({ profile, trace });
+    } catch (err) {
+      sendGeminiError(res, err, trace);
+    }
+  });
 
   app.post('/api/ai/skill-gap', async (req, res) => {
     const trace = createAiTrace();
