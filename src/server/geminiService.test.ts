@@ -314,6 +314,7 @@ test('brief route distinguishes invalid AI JSON, quota and network errors withou
   for (const [reply, status, code, expectedCalls] of [
     [() => Response.json({ choices: [] }), 502, 'INVALID_AI_SCHEMA', 2],
     [() => modelReply(JSON.stringify({ ...DEMO_ANALYSIS, rubric: [null] })), 502, 'INVALID_AI_SCHEMA', 2],
+    [() => modelReply(JSON.stringify({ ...DEMO_ANALYSIS, requiredSkills: [] })), 502, 'INVALID_AI_SCHEMA', 2],
     [() => new Response('rate limited', { status: 429 }), 429, 'AI_QUOTA_EXCEEDED', 1],
     [() => { throw new TypeError('fetch failed'); }, 502, 'AI_UPSTREAM_ERROR', 1],
   ] as const) {

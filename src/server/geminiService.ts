@@ -310,8 +310,12 @@ ${sanitizedBrief || '(Xem nội dung từ tệp PDF đính kèm)'}
 
   return requestStructuredResult(
     { system: systemInstruction, userText, pdfBase64: params.pdfBase64, fileName: params.fileName, schema: BRIEF_SCHEMA },
-    'Lần trước JSON chưa đúng schema. Đảm bảo trả đúng JSON hợp lệ khớp mọi trường bắt buộc.',
-    (parsed) => validateBriefAnalysisPayload(fillBriefDefaults(parsed)),
+    'Lần trước JSON chưa đúng schema hoặc thiếu rubric / requiredSkills. Đảm bảo trả đúng JSON hợp lệ khớp mọi trường bắt buộc.',
+    // Weaker models can return schema-valid but empty extractions; treat those as a failed attempt.
+    (parsed) => {
+      const analysis = validateBriefAnalysisPayload(fillBriefDefaults(parsed));
+      return analysis && analysis.rubric.length > 0 && analysis.requiredSkills.length > 0 ? analysis : null;
+    },
   );
 }
 
