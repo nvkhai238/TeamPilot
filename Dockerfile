@@ -15,7 +15,7 @@ EXPOSE 8080
 
 COPY --from=build /app/package.json /app/server.ts ./
 COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
+COPY --from=build /app/public ./public
 COPY --from=build /app/src ./src
 
 USER node

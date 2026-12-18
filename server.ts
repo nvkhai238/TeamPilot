@@ -1,4 +1,5 @@
 import express from 'express';
+import dotenv from 'dotenv';
 import path from 'node:path';
 import fs from 'node:fs';
 import type { CompetitionAnalysis, TeamMember } from './src/types/teampilot.ts';
@@ -78,7 +79,7 @@ export const analyzeBrief: express.RequestHandler = async (req, res) => {
       }
       if (buffer.length > MAX_PDF_BYTES) {
         res.status(413).json({
-          error: 'Kích thước tệp PDF vượt quá giới hạn 10 MB.',
+          error: 'Kích thước tệp PDF vượt quá giới hạn 3 MB.',
           code: 'FILE_TOO_LARGE',
         });
         return;
@@ -107,8 +108,8 @@ export const analyzeBrief: express.RequestHandler = async (req, res) => {
 export function createApp(isProd = process.env.NODE_ENV === 'production') {
   const app = express();
   app.disable('x-powered-by');
-  // Cloud Run puts a proxy in front of the container. Direct local clients use the socket address.
-  if (process.env.K_SERVICE) app.set('trust proxy', 1);
+  // Cloud Run and Vercel forward the client IP. Local clients use the socket address.
+  if (process.env.K_SERVICE || process.env.VERCEL) app.set('trust proxy', 1);
 
   app.use((_req, res, next) => {
     res.set({
@@ -125,6 +126,7 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
     res.set('Cache-Control', 'no-store').json({ ok: true, aiConfigured: providers.length > 0, providers });
   });
 
+  // shortcut: per-instance on serverless, move to a shared store if abuse matters
   const requestLogByIp = new Map<string, number[]>();
   let nextRateLimitCleanup = 0;
 
@@ -151,8 +153,7 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
     next();
   });
 
-  // A 10 MiB PDF expands to about 13.34 MiB as base64.
-  app.use('/api/ai', express.json({ limit: '15mb' }));
+  app.use('/api/ai', express.json({ limit: '4mb' }));
   app.post('/api/ai/analyze-brief', analyzeBrief);
 
   app.post('/api/ai/skill-gap', async (req, res) => {
@@ -206,7 +207,7 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
     ) => {
       if (err?.type === 'entity.too.large' || err?.status === 413) {
         res.status(413).json({
-          error: 'Dữ liệu gửi lên vượt quá giới hạn cho phép (tối đa 10 MB cho tệp PDF).',
+          error: 'Dữ liệu gửi lên vượt quá giới hạn cho phép. Tệp PDF tối đa 3 MB. Hãy rút gọn văn bản nếu gửi kèm PDF.',
           code: 'PAYLOAD_TOO_LARGE',
         });
         return;
@@ -227,10 +228,10 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
     res.status(404).json({ error: 'Không tìm thấy đường dẫn API.', code: 'API_NOT_FOUND' });
   });
 
-  if (isProd) {
-    const distDir = path.resolve(import.meta.dirname, 'dist');
-    const indexHtml = path.join(distDir, 'index.html');
-    app.use(express.static(distDir));
+  if (isProd && !process.env.VERCEL) {
+    const publicDir = path.resolve(import.meta.dirname, 'public');
+    const indexHtml = path.join(publicDir, 'index.html');
+    app.use(express.static(publicDir));
     app.get('*', (_req, res) => {
       if (fs.existsSync(indexHtml)) {
         res.sendFile(indexHtml);
@@ -242,11 +243,14 @@ export function createApp(isProd = process.env.NODE_ENV === 'production') {
   return app;
 }
 
+const shouldListen = !process.env.VERCEL && process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
+if (shouldListen) dotenv.config({ path: process.env.DOTENV_CONFIG_PATH });
+
+const app = createApp();
+export default app;
+
 async function startServer() {
-  await import('dotenv/config');
-  const isProd = process.env.NODE_ENV === 'production';
-  const app = createApp(isProd);
-  if (!isProd) {
+  if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -261,6 +265,4 @@ async function startServer() {
   });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
-  void startServer();
-}
+if (shouldListen) void startServer();

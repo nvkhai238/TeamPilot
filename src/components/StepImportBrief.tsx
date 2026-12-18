@@ -43,7 +43,7 @@ export function StepImportBrief({
     if (file.size === 0) {
       validationError = 'Tệp PDF đang rỗng. Vui lòng chọn tệp hợp lệ.';
     } else if (file.size > MAX_PDF_BYTES) {
-      validationError = 'Tệp vượt quá giới hạn 10 MB. Vui lòng nén nhỏ hơn hoặc dán văn bản.';
+      validationError = 'Tệp vượt quá giới hạn 3 MB. Vui lòng nén nhỏ hơn hoặc dán văn bản.';
     } else if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
       validationError = 'Chỉ hỗ trợ tệp định dạng PDF (.pdf).';
     }
@@ -118,7 +118,7 @@ export function StepImportBrief({
                   {isReadingFile ? 'Đang đọc tệp PDF...' : uploadedFileName || 'Đề bài PDF'}
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">
-                  Tối đa 10 MB
+                  Tối đa 3 MB
                 </div>
               </div>
             </div>

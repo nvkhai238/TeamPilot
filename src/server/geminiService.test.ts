@@ -7,20 +7,31 @@ import { MAX_PDF_BYTES } from '../utils/briefUpload.ts';
 import { analyzeSkillGapWithGemini, callChatJson, generateExecutionPlanWithGemini, mapGeminiError } from './geminiService.ts';
 
 const ENV_KEYS = [
+  'VERCEL',
   'NINEROUTER_BASE_URL',
   'NINEROUTER_API_KEY',
   'NINEROUTER_MODEL',
+  'GEMINI_API_KEY',
+  'GEMINI_MODEL',
   'OPEN_ROUTER_API_KEY',
   'OPEN_ROUTER_MODEL',
+  'GROQ_API_KEY',
+  'GROQ_MODEL',
+  'AI_TOTAL_BUDGET_MS',
 ] as const;
 
 async function withStubbedEnvAndFetch(
-  envOverrides: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>>,
+  envOverrides: Record<string, string | undefined>,
   fetchImpl: typeof fetch,
   fn: () => Promise<void>
 ): Promise<void> {
   const savedEnv: Record<string, string | undefined> = {};
-  for (const key of ENV_KEYS) {
+  const keys = new Set([
+    ...ENV_KEYS,
+    ...Object.keys(process.env).filter((key) => /^GEMINI_API_KEY_\d+$/.test(key)),
+    ...Object.keys(envOverrides),
+  ]);
+  for (const key of keys) {
     savedEnv[key] = process.env[key];
     if (key in envOverrides) {
       const value = envOverrides[key];
@@ -41,7 +52,7 @@ async function withStubbedEnvAndFetch(
     await fn();
   } finally {
     globalThis.fetch = originalFetch;
-    for (const key of ENV_KEYS) {
+    for (const key of keys) {
       const value = savedEnv[key];
       if (value === undefined) {
         delete process.env[key];
@@ -116,6 +127,7 @@ test('callChatJson prefers 9router over OpenRouter and formats PDF content block
       assert.equal(calls[0].url, 'http://localhost:20128/v1/chat/completions');
       assert.equal(calls[0].auth, 'Bearer nr-key');
       assert.equal(calls[0].body.model, 'teampilot-free');
+      assert.equal(calls[0].body.reasoning_effort, 'low');
       assert.equal(calls[0].body.stream, false);
       assert.deepEqual(calls[0].body.response_format, {
         type: 'json_schema',
@@ -260,6 +272,90 @@ function modelReply(content: string) {
 }
 
 const TEST_PDF = Buffer.from('%PDF-1.7\nstartxref\n0\n%%EOF\n').toString('base64');
+const CHAT_REQUEST = { system: 'system prompt', userText: 'hello', schema: { type: 'object' } };
+
+test('callChatJson falls through in provider order and rotates numerically sorted Gemini keys', async () => {
+  const calls: Array<{ url: string; key: string; model: string }> = [];
+  await withStubbedEnvAndFetch({
+    NINEROUTER_API_KEY: 'nine',
+    GEMINI_API_KEY_10: 'ten',
+    GEMINI_API_KEY_1: ' ',
+    GEMINI_API_KEY_2: 'two',
+    GEMINI_API_KEY: 'plain',
+    OPEN_ROUTER_API_KEY: 'open',
+    GROQ_API_KEY: 'groq',
+  }, async (url, init) => {
+    const key = new Headers(init?.headers).get('Authorization')?.replace('Bearer ', '') ?? '';
+    calls.push({ url: String(url), key, model: JSON.parse(String(init?.body)).model });
+    return key === 'groq' ? modelReply('{}') : new Response(null, { status: 503 });
+  }, async () => {
+    const gemini = (key: string) => ({
+      url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key, model: 'gemini-3.8-flash',
+    });
+    const nine = { url: 'http://localhost:20128/v1/chat/completions', key: 'nine', model: 'teampilot-free' };
+    const open = { url: 'https://openrouter.ai/api/v1/chat/completions', key: 'open', model: 'nvidia/nemotron-3-ultra-550b-a55b:free' };
+    const groq = { url: 'https://api.groq.com/openai/v1/chat/completions', key: 'groq', model: 'openai/gpt-oss-120b' };
+    assert.equal(await callChatJson(CHAT_REQUEST), '{}');
+    assert.equal(await callChatJson(CHAT_REQUEST), '{}');
+    assert.deepEqual(calls, [
+      nine, gemini('two'), gemini('ten'), gemini('plain'), open, groq,
+      nine, gemini('ten'), gemini('plain'), gemini('two'), open, groq,
+    ]);
+  });
+});
+
+test('callChatJson skips 9router on Vercel and skips Groq for PDFs', async () => {
+  const calls: string[] = [];
+  await withStubbedEnvAndFetch({
+    VERCEL: '1', NINEROUTER_API_KEY: 'nine', GROQ_API_KEY: 'groq', GROQ_MODEL: 'custom-groq',
+  }, async (_url, init) => {
+    calls.push(JSON.parse(String(init?.body)).model);
+    return modelReply('{}');
+  }, async () => {
+    await assert.rejects(callChatJson({ ...CHAT_REQUEST, pdfBase64: TEST_PDF }));
+    assert.deepEqual(calls, []);
+    assert.equal(await callChatJson(CHAT_REQUEST), '{}');
+    assert.deepEqual(calls, ['custom-groq']);
+  });
+});
+
+test('the brief budget stops HTTP 400 retries and provider fallback when exhausted', async (t) => {
+  let now = 0;
+  let calls = 0;
+  t.mock.method(performance, 'now', () => now);
+  await withStubbedEnvAndFetch({
+    NINEROUTER_API_KEY: 'nine', GEMINI_API_KEY: 'gemini', GROQ_API_KEY: 'groq', AI_TOTAL_BUDGET_MS: '500',
+  }, async () => {
+    calls++;
+    now += 500;
+    return new Response(null, { status: 400 });
+  }, async () => {
+    const result = await postBrief({ briefText: 'Đề kiểm thử' });
+    assert.equal(result.status, 502);
+    assert.equal(result.payload.code, 'AI_UPSTREAM_ERROR');
+    assert.equal(calls, 1);
+  });
+});
+
+test('the structured-result retry shares the deadline and uses only its remaining time', async (t) => {
+  let now = 0;
+  const timeout = t.mock.method(AbortSignal, 'timeout');
+  t.mock.method(performance, 'now', () => now);
+  await withStubbedEnvAndFetch({
+    NINEROUTER_API_KEY: 'nine', OPEN_ROUTER_API_KEY: 'open', AI_TOTAL_BUDGET_MS: '100000',
+  }, async () => {
+    if (now === 0) {
+      now += 80_000;
+      return modelReply('invalid JSON');
+    }
+    now += 20_000;
+    return new Response(null, { status: 503 });
+  }, async () => {
+    const result = await postBrief({ briefText: 'Đề kiểm thử' });
+    assert.equal(result.payload.code, 'AI_UPSTREAM_ERROR');
+    assert.deepEqual(timeout.mock.calls.map(({ arguments: args }) => args[0]), [90_000, 20_000]);
+  });
+});
 
 test('brief route forwards pasted text and PDF, and retries malformed model content once', async () => {
   const messages: unknown[] = [];

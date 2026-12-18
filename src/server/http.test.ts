@@ -4,6 +4,7 @@ import { Duplex } from 'node:stream';
 import test from 'node:test';
 import { createApp } from '../../server.ts';
 import { DEMO_ANALYSIS, DEMO_TASKS, DEMO_TEAM_MEMBERS } from '../data/demoHackHustly.ts';
+import { MAX_PDF_BYTES } from '../utils/briefUpload.ts';
 
 function startTestApp() {
   const server = createServer(createApp(true));
@@ -47,7 +48,7 @@ function startTestApp() {
 
 test('AI routes share a rate limit and reject requests before parsing the body', async (t) => {
   const savedEnv = process.env;
-  process.env = { ...savedEnv, K_SERVICE: '' };
+  process.env = { ...savedEnv, K_SERVICE: '', VERCEL: '' };
   t.after(() => { process.env = savedEnv; });
   let now = 0;
   t.mock.method(Date, 'now', () => now);
@@ -76,7 +77,7 @@ test('AI routes share a rate limit and reject requests before parsing the body',
 
 test('health exposes provider names and production headers, and API misses return JSON', async (t) => {
   const savedEnv = process.env;
-  process.env = { ...savedEnv, NINEROUTER_API_KEY: ' ', OPEN_ROUTER_API_KEY: '' };
+  process.env = { NODE_ENV: 'production' };
   t.after(() => { process.env = savedEnv; });
   const request = startTestApp();
   const health = await request('/api/health');
@@ -88,9 +89,13 @@ test('health exposes provider names and production headers, and API misses retur
   assert.match(health.headers.get('content-security-policy') ?? '', /script-src 'self'/);
 
   process.env.NINEROUTER_API_KEY = 'test-primary';
+  process.env.GEMINI_API_KEY_1 = 'test-gemini-one';
+  process.env.GEMINI_API_KEY_2 = 'test-gemini-two';
+  process.env.GEMINI_API_KEY = 'test-gemini-plain';
   process.env.OPEN_ROUTER_API_KEY = 'test-fallback';
+  process.env.GROQ_API_KEY = 'test-groq';
   const configured = await request('/api/health');
-  assert.deepEqual(configured.json(), { ok: true, aiConfigured: true, providers: ['9router', 'OpenRouter'] });
+  assert.deepEqual(configured.json(), { ok: true, aiConfigured: true, providers: ['9router', 'Gemini x3', 'OpenRouter', 'Groq'] });
 
   const missing = await request('/api/missing');
   assert.equal(missing.status, 404);
@@ -105,9 +110,32 @@ test('invalid or oversized JSON gets actionable API errors', async () => {
   assert.equal(malformed.status, 400);
   assert.equal(malformed.json().code, 'INVALID_JSON');
 
-  const oversized = await post(JSON.stringify({ briefText: 'a'.repeat(15 * 1024 * 1024) }));
+  const oversized = await post(JSON.stringify({ briefText: 'a'.repeat(4 * 1024 * 1024) }));
   assert.equal(oversized.status, 413);
   assert.equal(oversized.json().code, 'PAYLOAD_TOO_LARGE');
+});
+
+test('a 3 MB PDF fits the JSON body limit and a larger PDF is rejected before calling AI', async (t) => {
+  const savedEnv = process.env;
+  process.env = { GEMINI_API_KEY: 'stub' };
+  t.after(() => { process.env = savedEnv; });
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    choices: [{ message: { content: JSON.stringify(DEMO_ANALYSIS) } }],
+  }));
+  const request = startTestApp();
+  const pdf = Buffer.alloc(3_000_000, ' ');
+  pdf.write('%PDF-1.7\n');
+  pdf.write('%%EOF', pdf.length - 5);
+  const post = (bytes: Buffer) => request('/api/ai/analyze-brief', JSON.stringify({
+    pdfBase64: bytes.toString('base64'), fileName: 'brief.pdf', briefText: 'Ghi chú',
+  }));
+
+  assert.equal(MAX_PDF_BYTES, pdf.length);
+  assert.equal((await post(pdf)).status, 200);
+  const oversized = await post(Buffer.concat([pdf, Buffer.from('\n')]));
+  assert.equal(oversized.status, 413);
+  assert.equal(oversized.json().code, 'FILE_TOO_LARGE');
+  assert.equal(fetch.mock.callCount(), 1);
 });
 
 test('invalid nested payloads are rejected before reaching an AI provider', async (t) => {
@@ -127,7 +155,7 @@ test('invalid nested payloads are rejected before reaching an AI provider', asyn
 
 test('execution plan accepts the brief and team fields that the UI can edit', async (t) => {
   const savedEnv = process.env;
-  process.env = { ...savedEnv, NINEROUTER_API_KEY: 'stub', OPEN_ROUTER_API_KEY: '' };
+  process.env = { NINEROUTER_API_KEY: 'stub' };
   t.after(() => { process.env = savedEnv; });
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
     choices: [{ message: { content: JSON.stringify({ tasks: DEMO_TASKS }) } }],

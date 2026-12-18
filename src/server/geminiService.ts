@@ -19,13 +19,16 @@ interface ChatProvider {
   model: string;
 }
 
-const REQUEST_TIMEOUT_MS = 120_000;
+const REQUEST_TIMEOUT_MS = 90_000;
+const DEFAULT_TOTAL_BUDGET_MS = 240_000;
+const GEMINI_KEY_PREFIX = 'GEMINI_API_KEY_';
+let nextGeminiKeyIndex = 0;
 
-function getProviders(): ChatProvider[] {
+function getProviders(rotateGemini = false): ChatProvider[] {
   const providers: ChatProvider[] = [];
 
   const nineRouterKey = process.env.NINEROUTER_API_KEY?.trim() ?? '';
-  if (nineRouterKey) {
+  if (nineRouterKey && !process.env.VERCEL) {
     providers.push({
       name: '9router',
       baseUrl: (process.env.NINEROUTER_BASE_URL?.trim() || 'http://localhost:20128/v1').replace(
@@ -34,6 +37,23 @@ function getProviders(): ChatProvider[] {
       ),
       apiKey: nineRouterKey,
       model: process.env.NINEROUTER_MODEL?.trim() || 'teampilot-free',
+    });
+  }
+
+  const numberedGeminiKeys = Object.keys(process.env)
+    .filter((name) => /^GEMINI_API_KEY_\d+$/.test(name))
+    .sort((a, b) => Number(a.slice(GEMINI_KEY_PREFIX.length)) - Number(b.slice(GEMINI_KEY_PREFIX.length)));
+  const geminiKeys = [...numberedGeminiKeys, 'GEMINI_API_KEY']
+    .map((name) => process.env[name]?.trim() ?? '')
+    .filter(Boolean);
+  const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
+  const firstGeminiKey = rotateGemini && geminiKeys.length > 1 ? nextGeminiKeyIndex++ % geminiKeys.length : 0;
+  for (let offset = 0; offset < geminiKeys.length; offset++) {
+    providers.push({
+      name: 'Gemini',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      apiKey: geminiKeys[(firstGeminiKey + offset) % geminiKeys.length],
+      model: geminiModel,
     });
   }
 
@@ -47,11 +67,36 @@ function getProviders(): ChatProvider[] {
     });
   }
 
+  const groqKey = process.env.GROQ_API_KEY?.trim() ?? '';
+  if (groqKey) {
+    providers.push({
+      name: 'Groq',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      apiKey: groqKey,
+      model: process.env.GROQ_MODEL?.trim() || 'openai/gpt-oss-120b',
+    });
+  }
+
   return providers;
 }
 
 export function getConfiguredProviderNames(): string[] {
-  return getProviders().map(({ name }) => name);
+  const names = getProviders().map(({ name }) => name);
+  const geminiCount = names.filter((name) => name === 'Gemini').length;
+  return [...new Set(names)].map((name) => name === 'Gemini' && geminiCount > 1 ? `Gemini x${geminiCount}` : name);
+}
+
+function createDeadline(): number {
+  const configured = Number(process.env.AI_TOTAL_BUDGET_MS?.trim() || DEFAULT_TOTAL_BUDGET_MS);
+  const budget = Number.isFinite(configured) && configured >= 0 ? configured : DEFAULT_TOTAL_BUDGET_MS;
+  // Keep time for the handler to return JSON before Vercel's function timeout.
+  return performance.now() + (process.env.VERCEL ? Math.min(budget, DEFAULT_TOTAL_BUDGET_MS) : budget);
+}
+
+function remainingBudget(deadline: number): number {
+  const remaining = deadline - performance.now();
+  if (remaining <= 0) throw new Error('AI_BUDGET_EXHAUSTED');
+  return remaining;
 }
 
 export async function callChatJson(params: {
@@ -60,8 +105,8 @@ export async function callChatJson(params: {
   pdfBase64?: string;
   fileName?: string;
   schema: Record<string, unknown>;
-}): Promise<string> {
-  const providers = getProviders();
+}, deadline = createDeadline()): Promise<string> {
+  const providers = getProviders(true);
   if (providers.length === 0) {
     throw new Error('AI_API_KEY_MISSING');
   }
@@ -90,6 +135,7 @@ export async function callChatJson(params: {
   ];
   const schemaFormat = { type: 'json_schema', json_schema: { name: 'result', schema: params.schema, strict: false } };
   for (const provider of providers) {
+    if (provider.name === 'Groq' && params.pdfBase64) continue;
     const endpoint = `${provider.baseUrl}/chat/completions`;
     const sendRequest = (response_format: typeof schemaFormat | { type: 'json_object' }) => fetch(endpoint, {
       method: 'POST',
@@ -99,7 +145,7 @@ export async function callChatJson(params: {
       },
       // Low reasoning keeps structured calls well under the timeout (matches the old Gemini thinking_level: 'low').
       body: JSON.stringify({ model: provider.model, messages, response_format, reasoning_effort: 'low', stream: false }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(Math.min(REQUEST_TIMEOUT_MS, Math.ceil(remainingBudget(deadline)))),
     });
 
     try {
@@ -125,6 +171,8 @@ export async function callChatJson(params: {
       invalidResponse = true;
     } catch {
       // Try the next configured provider after a connection failure.
+    } finally {
+      remainingBudget(deadline);
     }
   }
 
@@ -174,12 +222,14 @@ async function requestStructuredResult<T>(
   retryInstruction: string,
   validate: (value: unknown) => T | null,
 ): Promise<T> {
+  const deadline = createDeadline();
   for (let attempt = 0; attempt < 2; attempt++) {
     const output = await callChatJson(attempt === 0 ? request : {
       ...request,
       system: `${request.system}\nLẦN THỬ LẠI: ${retryInstruction}`,
-    });
+    }, deadline);
     const result = validate(parseJsonSafely(output));
+    remainingBudget(deadline);
     if (result !== null) return result;
   }
   throw new Error('INVALID_AI_SCHEMA');
@@ -192,7 +242,7 @@ export function mapGeminiError(err: unknown): { status: number; message: string;
       status: 503,
       code: 'AI_NOT_CONFIGURED',
       message:
-        'Chưa cấu hình khóa 9router hoặc OpenRouter ở phía máy chủ. Bạn vẫn có thể dùng nút "Thử demo HACK@HUSTLY" hoặc dùng chế độ dữ liệu mẫu thay thế.',
+        'Chưa cấu hình khóa API cho dịch vụ AI phía máy chủ. Bạn vẫn có thể dùng nút "Thử demo HACK@HUSTLY" hoặc dùng chế độ dữ liệu mẫu thay thế.',
     };
   }
   if (msg.endsWith('HTTP 429')) {
@@ -208,14 +258,14 @@ export function mapGeminiError(err: unknown): { status: number; message: string;
       status: 502,
       code: 'AI_AUTH_ERROR',
       message:
-        'Không thể xác thực dịch vụ AI phía máy chủ. Vui lòng kiểm tra cấu hình khóa API 9router hoặc OpenRouter.',
+        'Không thể xác thực dịch vụ AI phía máy chủ. Vui lòng kiểm tra cấu hình khóa API.',
     };
   }
   if (msg === 'INVALID_AI_SCHEMA') {
     return {
       status: 502,
       code: 'INVALID_AI_SCHEMA',
-      message: 'AI trả về dữ liệu không hợp lệ sau hai lần thử. Bạn có thể thử lại hoặc dùng dữ liệu demo HACK@HUSTLY.',
+      message: 'Dịch vụ AI trả về dữ liệu không hợp lệ sau hai lần thử. Bạn có thể thử lại hoặc dùng dữ liệu demo HACK@HUSTLY.',
     };
   }
   return {

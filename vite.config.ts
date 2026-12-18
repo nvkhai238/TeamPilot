@@ -4,14 +4,18 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig, type UserConfig} from 'vite';
 
+const outDir = 'public';
+
 export default defineConfig((): UserConfig => {
   return {
     envDir: false,
     envPrefix: [],
+    publicDir: 'static',
+    build: {outDir},
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
+      // Copies src/assets into public/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
       {
@@ -21,11 +25,11 @@ export default defineConfig((): UserConfig => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const outputDir = path.resolve(import.meta.dirname, outDir);
           const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          const outputAssets = path.resolve(outputDir, 'src/assets');
+          if (fs.existsSync(outputDir) && fs.existsSync(srcAssets)) {
+            fs.cpSync(srcAssets, outputAssets, {recursive: true, force: true});
           }
         },
       },
