@@ -1,4 +1,5 @@
 import { AlertCircle, AlertTriangle, CheckCircle2, Clock, Download, ShieldCheck } from 'lucide-react';
+import { StepFooterNav } from './StepFooterNav.tsx';
 import { StepHeader } from './StepHeader.tsx';
 import type {
   ChecklistStatus,
@@ -17,6 +18,7 @@ interface StepSubmissionGuardianProps {
   onChangeChecklist: (items: SubmissionItem[]) => void;
   onChangeInternalDeadline: (value: string) => void;
   onConfirmConflict: (conflictId: string) => void;
+  onBackStep?: () => void;
 }
 
 const STATUS_OPTIONS: Array<{
@@ -46,6 +48,7 @@ export function StepSubmissionGuardian({
   onChangeChecklist,
   onChangeInternalDeadline,
   onConfirmConflict,
+  onBackStep,
 }: StepSubmissionGuardianProps) {
   const readiness = evaluateSubmissionReadiness(checklist, analysis.conflicts);
   const flaggedDeadlines = analysis.deadlines.filter(({ isConflict }) => isConflict);
@@ -94,7 +97,7 @@ export function StepSubmissionGuardian({
               Hạn nộp và mốc nội bộ
             </h2>
           </div>
-          <div className="flex flex-col gap-1.5 text-xs sm:flex-row sm:items-center sm:gap-2">
+          <div className="flex w-full flex-col gap-1.5 text-xs sm:w-auto sm:flex-row sm:items-center sm:gap-2.5">
             <label
               htmlFor="internal-deadline-input"
               className="font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap"
@@ -106,7 +109,7 @@ export function StepSubmissionGuardian({
               type="text"
               value={internalDeadline}
               onChange={(e) => onChangeInternalDeadline(e.target.value)}
-              className="w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 sm:w-64"
+              className="w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 sm:w-96 lg:w-[28rem]"
             />
           </div>
         </div>
@@ -273,6 +276,14 @@ export function StepSubmissionGuardian({
           ))}
         </div>
       </section>
+
+      <StepFooterNav
+        backLabel="Quay lại Kanban tiến độ"
+        onBack={onBackStep}
+        nextLabel="Tải kế hoạch và checklist (.md)"
+        onNext={onDownloadMarkdown}
+        nextIcon={<Download className="size-4 shrink-0" aria-hidden="true" />}
+      />
     </div>
   );
 }

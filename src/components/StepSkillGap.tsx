@@ -9,6 +9,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { AiFeedback } from './AiFeedback.tsx';
+import { StepFooterNav } from './StepFooterNav.tsx';
 import { StepHeader } from './StepHeader.tsx';
 import type { AiTrace, CompetitionAnalysis, SkillGapEntry, SkillGapStatus, TeamMember } from '../types/teampilot.ts';
 import { getSkillLevelStatus, summarizeSkillGapRisk } from '../utils/teampilotLogic.ts';
@@ -406,6 +407,14 @@ export function StepSkillGap({
           </div>
         </>
       )}
+
+      <StepFooterNav
+        backLabel="Quay lại hồ sơ đội"
+        onBack={onEditTeam}
+        nextLabel={members.length > 0 ? (hasTasks ? 'Mở kế hoạch' : 'Tạo kế hoạch') : undefined}
+        onNext={members.length > 0 ? onGeneratePlan : undefined}
+        nextDisabled={isLoadingAi}
+      />
     </div>
   );
 }

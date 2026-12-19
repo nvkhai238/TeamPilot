@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { createServer } from 'node:http';
+import path from 'node:path';
 import { Duplex } from 'node:stream';
 import test from 'node:test';
 import { createApp } from '../../server.ts';
@@ -8,15 +10,15 @@ import { MAX_PDF_BYTES } from '../utils/briefUpload.ts';
 
 function startTestApp() {
   const server = createServer(createApp(true));
-  return (path: string, body?: string, forwardedFor = '192.0.2.1') => {
+  return (path: string, body?: string, forwardedFor = '192.0.2.1', contentType = 'application/json') => {
     // Exercise Node's HTTP parser and the Express stack without binding a port.
     const request = Buffer.from([
       `${body === undefined ? 'GET' : 'POST'} ${path} HTTP/1.1`,
-      'Host: localhost', 'Connection: close', 'Content-Type: application/json',
+      'Host: localhost', 'Connection: close', `Content-Type: ${contentType}`,
       `Content-Length: ${Buffer.byteLength(body ?? '')}`, `X-Forwarded-For: ${forwardedFor}`,
       '', body ?? '',
     ].join('\r\n'));
-    return new Promise<{ status: number; headers: Headers; json: () => Record<string, unknown> }>((resolve, reject) => {
+    return new Promise<{ status: number; headers: Headers; text: () => string; json: () => Record<string, unknown> }>((resolve, reject) => {
       const chunks: Buffer[] = [];
       let sent = false;
       const socket = new Duplex({
@@ -39,7 +41,8 @@ function startTestApp() {
           const colon = line.indexOf(':');
           headers.append(line.slice(0, colon), line.slice(colon + 1).trim());
         }
-        resolve({ status: Number(statusLine.split(' ')[1]), headers, json: () => JSON.parse(raw.slice(separator + 4)) });
+        const bodyText = raw.slice(separator + 4);
+        resolve({ status: Number(statusLine.split(' ')[1]), headers, text: () => bodyText, json: () => JSON.parse(bodyText) });
       });
       server.emit('connection', socket);
     });
@@ -289,4 +292,123 @@ test('a team with no hours gets a recoverable error before AI planning', async (
   }));
   assert.equal(response.status, 400);
   assert.equal(response.json().code, 'NO_TEAM_CAPACITY');
+});
+
+test('hosted platforms trust X-Forwarded-For per client IP and Vercel redirects root to /index.html', async (t) => {
+  const savedEnv = process.env;
+  process.env = { ...savedEnv, VERCEL: '1' };
+  t.after(() => { process.env = savedEnv; });
+  const request = startTestApp();
+
+  // 25 requests from distinct forwarded IPs must not share a single rate-limit bucket on Vercel.
+  for (let index = 1; index <= 25; index++) {
+    const res = await request('/api/ai/analyze-brief', '{}', `203.0.113.${index}`);
+    assert.equal(res.status, 400);
+    assert.equal(res.json().code, 'EMPTY_INPUT');
+  }
+
+  const root = await request('/');
+  assert.equal(root.status, 307);
+  assert.equal(root.headers.get('location'), '/index.html');
+});
+
+test('brief text over 120,000 trimmed chars and knownSkills over 80 chars are rejected, and non-UTF8 charset gets 415', async () => {
+  const request = startTestApp();
+
+  const tooLongBrief = await request('/api/ai/analyze-brief', JSON.stringify({ briefText: 'x'.repeat(120_001) }));
+  assert.equal(tooLongBrief.status, 413);
+  assert.equal(tooLongBrief.json().code, 'TEXT_TOO_LARGE');
+
+  const longKnownSkill = await request('/api/ai/extract-skills', JSON.stringify({
+    text: 'Kỹ năng React',
+    knownSkills: ['S'.repeat(81)],
+  }));
+  assert.equal(longKnownSkill.status, 400);
+  assert.equal(longKnownSkill.json().code, 'INVALID_PAYLOAD');
+
+  const wrongCharset = await request('/api/ai/analyze-brief', '{"briefText":"hi"}', '198.51.100.7', 'application/json; charset=iso-8859-1');
+  assert.equal(wrongCharset.status, 415);
+  assert.equal(wrongCharset.json().code, 'UNSUPPORTED_ENCODING');
+});
+
+test('skill-gap route returns 503 with trace when unconfigured, rejects duplicate member IDs, and succeeds with stubbed AI', async (t) => {
+  const savedEnv = process.env;
+  process.env = {};
+  t.after(() => { process.env = savedEnv; });
+  const request = startTestApp();
+
+  const dupMembers = await request('/api/ai/skill-gap', JSON.stringify({
+    analysis: DEMO_ANALYSIS,
+    members: [DEMO_TEAM_MEMBERS[0], DEMO_TEAM_MEMBERS[0]],
+  }));
+  assert.equal(dupMembers.status, 400);
+  assert.equal(dupMembers.json().code, 'INVALID_PAYLOAD');
+
+  const unconfigured = await request('/api/ai/skill-gap', JSON.stringify({
+    analysis: DEMO_ANALYSIS,
+    members: DEMO_TEAM_MEMBERS,
+  }));
+  assert.equal(unconfigured.status, 503);
+  assert.equal(unconfigured.json().code, 'AI_NOT_CONFIGURED');
+  assert.ok(unconfigured.json().trace);
+
+  process.env.GEMINI_API_KEY = 'stub';
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    choices: [{ message: { content: JSON.stringify({
+      gaps: DEMO_ANALYSIS.requiredSkills.map((skill) => ({
+        skillId: skill.id,
+        matchedMemberSkills: [skill.name],
+        explanation: 'Giải thích hợp lệ',
+        suggestedAction: 'Hành động hợp lệ',
+      })),
+    }) } }],
+  }));
+
+  const ok = await request('/api/ai/skill-gap', JSON.stringify({
+    analysis: DEMO_ANALYSIS,
+    members: DEMO_TEAM_MEMBERS,
+  }));
+  assert.equal(ok.status, 200);
+  assert.equal((ok.json().skillGaps as unknown[]).length, DEMO_ANALYSIS.requiredSkills.length);
+  assert.equal((ok.json().trace as { finalProvider: string }).finalProvider, 'Gemini');
+});
+
+test('production server serves built SPA index.html or 503 before build, always with CSP headers', async (t) => {
+  const savedEnv = process.env;
+  process.env = { NODE_ENV: 'production' };
+  t.after(() => { process.env = savedEnv; });
+
+  const publicDir = path.resolve(import.meta.dirname, '../../public');
+  const indexHtml = path.join(publicDir, 'index.html');
+  const hadPublicDir = fs.existsSync(publicDir);
+  const previousHtml = fs.existsSync(indexHtml) ? fs.readFileSync(indexHtml, 'utf8') : null;
+  t.after(() => {
+    if (previousHtml !== null) {
+      fs.mkdirSync(publicDir, { recursive: true });
+      fs.writeFileSync(indexHtml, previousHtml);
+    } else if (!hadPublicDir) {
+      fs.rmSync(publicDir, { recursive: true, force: true });
+    } else {
+      fs.rmSync(indexHtml, { force: true });
+    }
+  });
+
+  const request = startTestApp();
+
+  fs.rmSync(indexHtml, { force: true });
+  const unbuilt = await request('/kanban');
+  assert.equal(unbuilt.status, 503);
+  assert.match(unbuilt.headers.get('content-security-policy') ?? '', /default-src 'self'/);
+  assert.match(unbuilt.text(), /Ứng dụng chưa sẵn sàng/);
+
+  fs.mkdirSync(publicDir, { recursive: true });
+  fs.writeFileSync(indexHtml, previousHtml ?? '<!doctype html><html lang="vi"><body><div id="root"></div></body></html>');
+
+  for (const route of ['/', '/kanban']) {
+    const res = await request(route);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-security-policy') ?? '', /default-src 'self'/);
+    assert.equal(res.headers.get('x-powered-by'), null);
+    assert.match(res.text(), /<!doctype html>/i);
+  }
 });

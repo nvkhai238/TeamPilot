@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Menu, Moon, Sun } from 'lucide-react';
 import { OrganizerOverview } from './components/OrganizerOverview.tsx';
+import { ProgressBar } from './components/ProgressBar.tsx';
 import { SidebarNav, STEP_ITEMS } from './components/SidebarNav.tsx';
 import { StepCompetitionAnalysis } from './components/StepCompetitionAnalysis.tsx';
 import { StepExecutionPlan } from './components/StepExecutionPlan.tsx';
@@ -323,7 +324,13 @@ export default function App() {
             {stepIndex >= 0 && (
               <div className="order-last flex w-full items-center gap-2 px-1 pb-1 sm:order-none sm:w-auto sm:p-0">
                 <span className="text-xs font-semibold tabular-nums sm:text-sm" aria-hidden="true">Bước {stepIndex + 1}/{stepCount}</span>
-                <progress aria-label="Vị trí trong quy trình" aria-valuetext={`Bước ${stepIndex + 1} trên ${stepCount}`} className="h-2 min-w-0 flex-1 accent-blue-600 sm:w-24 sm:flex-none" value={stepIndex + 1} max={stepCount} />
+                <ProgressBar
+                  ariaLabel="Vị trí trong quy trình"
+                  ariaValueText={`Bước ${stepIndex + 1} trên ${stepCount}`}
+                  className="h-2 min-w-0 flex-1 sm:w-24 sm:flex-none"
+                  value={stepIndex + 1}
+                  max={stepCount}
+                />
               </div>
             )}
             <button
@@ -382,6 +389,7 @@ export default function App() {
               trace={state.aiTraces.analysis}
               onChangeAnalysis={handleAnalysisChange}
               onConfirmConflict={handleConfirmConflict}
+              onBackStep={() => selectStep('import')}
               onNextStep={() => selectStep('team')}
             />
           )}
@@ -392,6 +400,7 @@ export default function App() {
               requiredSkills={state.analysis.requiredSkills}
               planningDays={state.analysis.planningDays}
               onChangeMembers={handleMembersChange}
+              onBackStep={() => selectStep('analysis')}
               onRunSkillGap={() => selectStep('skillgap')}
             />
           )}
@@ -427,6 +436,7 @@ export default function App() {
               onFallbackToDemo={state.isDemoMode ? undefined : () => handleLoadDemo('plan')}
               onChangeTasks={handleTasksChange}
               onRegenerateWithAi={handleGeneratePlanWithAi}
+              onBackStep={() => selectStep('skillgap')}
               onNextStep={() => selectStep('kanban')}
               onEditTeam={() => selectStep('team')}
             />
@@ -438,6 +448,7 @@ export default function App() {
               members={state.members}
               planningDays={state.analysis.planningDays}
               onChangeTasks={handleTasksChange}
+              onBackStep={() => selectStep('plan')}
               onNextStep={() => selectStep('submission')}
             />
           )}
@@ -457,6 +468,7 @@ export default function App() {
                 setState((prev) => ({ ...prev, internalDeadline }));
               }}
               onConfirmConflict={handleConfirmConflict}
+              onBackStep={() => selectStep('kanban')}
             />
           )}
 

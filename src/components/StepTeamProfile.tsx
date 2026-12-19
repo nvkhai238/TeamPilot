@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, Trash2, UserPlus } from 'lucide-react';
 import { MemberCvImport } from './MemberCvImport.tsx';
+import { StepFooterNav } from './StepFooterNav.tsx';
 import { StepHeader } from './StepHeader.tsx';
 import type { RequiredSkill, TeamMember } from '../types/teampilot.ts';
 import { getMemberSkillLevel, mergeMemberSkill, normalizeSkillName } from '../utils/teampilotLogic.ts';
@@ -10,6 +11,7 @@ interface StepTeamProfileProps {
   requiredSkills: RequiredSkill[];
   planningDays: number;
   onChangeMembers: (members: TeamMember[]) => void;
+  onBackStep?: () => void;
   onRunSkillGap: () => void;
 }
 
@@ -18,6 +20,7 @@ export function StepTeamProfile({
   requiredSkills,
   planningDays,
   onChangeMembers,
+  onBackStep,
   onRunSkillGap,
 }: StepTeamProfileProps) {
   const [newMemberName, setNewMemberName] = useState('');
@@ -325,6 +328,13 @@ export function StepTeamProfile({
           </div>
         </form>
       </section>
+
+      <StepFooterNav
+        backLabel="Quay lại phân tích đề"
+        onBack={onBackStep}
+        nextLabel={members.length > 0 ? 'Đối chiếu Skill Gap' : undefined}
+        onNext={members.length > 0 ? onRunSkillGap : undefined}
+      />
     </div>
   );
 }

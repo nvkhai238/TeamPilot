@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { AlertTriangle, ArrowRight, Loader2, Play, Upload } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ClipboardCheck, FileSearch, Loader2, Play, ShieldAlert, Upload } from 'lucide-react';
 import { StepHeader } from './StepHeader.tsx';
 import { DEMO_BRIEF_TEXT } from '../data/demoHackHustly.ts';
 import type { AiTrace } from '../types/teampilot.ts';
@@ -73,7 +73,8 @@ export function StepImportBrief({
         </button>
       </StepHeader>
 
-      <section aria-label="Tài liệu cuộc thi" className="max-w-3xl space-y-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+      <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
+        <section aria-label="Tài liệu cuộc thi" className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-6 lg:col-span-8">
         <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-950/60">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
@@ -208,7 +209,57 @@ export function StepImportBrief({
             )}
           </button>
         </div>
-      </section>
+        </section>
+
+        <aside
+          aria-label="Tóm tắt quy trình TeamPilot"
+          className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5 lg:col-span-4"
+        >
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Quy trình kiểm soát sau khi lập đội
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+              Biến đề bài thành kế hoạch khả thi và canh nộp đúng hạn qua 3 chặng kiểm chứng:
+            </p>
+          </div>
+
+          <ol className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            <li className="flex items-start gap-2.5">
+              <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800/80 dark:bg-blue-950/70 dark:text-blue-300">
+                <FileSearch className="size-3.5" aria-hidden="true" />
+              </div>
+              <div>
+                <div className="font-semibold text-slate-900 dark:text-slate-100">1. Đọc đề & phát hiện mâu thuẫn</div>
+                <p className="mt-0.5">Trích xuất Rubric, sản phẩm nộp, kỹ năng cần có và cảnh báo hạn chót xung đột kèm nguồn trích dẫn.</p>
+              </div>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/80 dark:bg-amber-950/70 dark:text-amber-300">
+                <ShieldAlert className="size-3.5" aria-hidden="true" />
+              </div>
+              <div>
+                <div className="font-semibold text-slate-900 dark:text-slate-100">2. Đối chiếu Skill Gap theo Rubric</div>
+                <p className="mt-0.5">Đo mức Đủ / Mỏng / Thiếu trên từng thành viên và tính điểm Rubric có nguy cơ bị ảnh hưởng.</p>
+              </div>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/80 dark:bg-emerald-950/70 dark:text-emerald-300">
+                <ClipboardCheck className="size-3.5" aria-hidden="true" />
+              </div>
+              <div>
+                <div className="font-semibold text-slate-900 dark:text-slate-100">3. Phân công có giải thích & canh nộp</div>
+                <p className="mt-0.5">Cảnh báo tức thì khi quá tải giờ rảnh hoặc lệch kỹ năng, theo dõi Kanban và rà soát Checklist nộp bài.</p>
+              </div>
+            </li>
+          </ol>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+            Hỗ trợ tệp PDF tối đa <strong className="text-slate-800 dark:text-slate-200">3 MB</strong> hoặc văn bản tới{' '}
+            <strong className="text-slate-800 dark:text-slate-200">120.000 ký tự</strong>. Không gian làm việc được lưu cục bộ trên trình duyệt này.
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }

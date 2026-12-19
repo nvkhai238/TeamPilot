@@ -339,7 +339,7 @@ export const DEMO_TASKS: ExecutionTask[] = [
     id: 'task-1',
     title: 'Xây backend phân tích đề & kiểm tra JSON Gemini',
     description:
-      'Triển khai API server-side gọi Gemini trích xuất rubric, deadline, kỹ năng cần từ PDF/text, có giới hạn dung lượng 10MB và retry khi JSON lỗi.',
+      'Triển khai API server-side gọi Gemini trích xuất rubric, deadline, kỹ năng cần từ PDF/text, có giới hạn dung lượng 3 MB và retry khi JSON lỗi.',
     assigneeId: 'mem-khoi',
     backupAssigneeId: 'mem-bao',
     effortHours: 6,
@@ -348,7 +348,7 @@ export const DEMO_TASKS: ExecutionTask[] = [
     acceptanceCriteria: [
       'Không lộ API key phía client',
       'Xác thực JSON đúng schema; tự thử lại 1 lần nếu sai định dạng',
-      'Chặn file vượt quá 10MB hoặc sai định dạng PDF',
+      'Chặn file vượt quá 3 MB hoặc sai định dạng PDF',
     ],
     linkedRubricId: 'rubric-feasibility',
     linkedRubricName: 'Feasibility',

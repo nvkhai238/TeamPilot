@@ -2,6 +2,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Info, Loader2, RefreshCw } fro
 import { TaskEditor } from './TaskEditor.tsx';
 import { AiFeedback } from './AiFeedback.tsx';
 import { MemberWorkloadCard } from './MemberWorkloadCard.tsx';
+import { StepFooterNav } from './StepFooterNav.tsx';
 import { StepHeader } from './StepHeader.tsx';
 import type { AiTrace, ExecutionTask, RubricCriterion, TeamMember } from '../types/teampilot.ts';
 import {
@@ -22,6 +23,7 @@ interface StepExecutionPlanProps {
   onFallbackToDemo?: () => void;
   onChangeTasks: (tasks: ExecutionTask[]) => void;
   onRegenerateWithAi: () => void;
+  onBackStep?: () => void;
   onNextStep: () => void;
   onEditTeam: () => void;
 }
@@ -38,6 +40,7 @@ export function StepExecutionPlan({
   onFallbackToDemo,
   onChangeTasks,
   onRegenerateWithAi,
+  onBackStep,
   onNextStep,
   onEditTeam,
 }: StepExecutionPlanProps) {
@@ -305,6 +308,13 @@ export function StepExecutionPlan({
           </section>
         </>
       )}
+
+      <StepFooterNav
+        backLabel="Quay lại Skill Gap"
+        onBack={onBackStep}
+        nextLabel={tasks.length > 0 ? 'Mở Kanban tiến độ' : undefined}
+        onNext={tasks.length > 0 ? onNextStep : undefined}
+      />
     </div>
   );
 }

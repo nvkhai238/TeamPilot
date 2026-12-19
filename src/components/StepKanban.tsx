@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowRight, GripVertical } from 'lucide-react';
 import { MemberWorkloadCard } from './MemberWorkloadCard.tsx';
+import { ProgressBar } from './ProgressBar.tsx';
+import { StepFooterNav } from './StepFooterNav.tsx';
 import { StepHeader } from './StepHeader.tsx';
 import type { ExecutionTask, TaskStatus, TeamMember } from '../types/teampilot.ts';
 import {
@@ -14,6 +16,7 @@ interface StepKanbanProps {
   members: TeamMember[];
   planningDays: number;
   onChangeTasks: (tasks: ExecutionTask[]) => void;
+  onBackStep?: () => void;
   onNextStep: () => void;
 }
 
@@ -30,6 +33,7 @@ export function StepKanban({
   members,
   planningDays,
   onChangeTasks,
+  onBackStep,
   onNextStep,
 }: StepKanbanProps) {
   const [memberFilter, setMemberFilter] = useState<string>('all');
@@ -71,8 +75,12 @@ export function StepKanban({
               {progress.progressPercent}%
             </span>
           </div>
-          <progress aria-label="Tiến độ hoàn thành theo giờ công" value={progress.progressPercent} max={100}
-            className="block h-2.5 w-full accent-blue-600" />
+          <ProgressBar
+            ariaLabel="Tiến độ hoàn thành theo giờ công"
+            value={progress.progressPercent}
+            max={100}
+            className="h-2.5 w-full"
+          />
         </div>
 
         <div className="lg:col-span-5 lg:pl-4">
@@ -224,6 +232,13 @@ export function StepKanban({
           );
         })}
       </div>
+
+      <StepFooterNav
+        backLabel="Quay lại kế hoạch"
+        onBack={onBackStep}
+        nextLabel="Mở checklist nộp bài"
+        onNext={onNextStep}
+      />
     </div>
   );
 }

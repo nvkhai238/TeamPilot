@@ -10,14 +10,14 @@ export function StepHeader({ title, description, children, trace }: {
 }) {
   return (
     <>
-      <header className="flex flex-col gap-3 border-b border-slate-200 pb-4 dark:border-slate-800 sm:gap-4 sm:pb-5 xl:flex-row xl:items-center xl:justify-between">
+      <header className="flex flex-col gap-3 border-b border-slate-200 pb-4 dark:border-slate-800 sm:gap-4 sm:pb-5 md:flex-row md:items-start md:justify-between">
         <div className="min-w-0">
           <h1 tabIndex={-1} className="text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-50 sm:text-3xl">
             {title}
           </h1>
           {description && <p className="mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">{description}</p>}
         </div>
-        {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+        {children && <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>}
       </header>
       {trace && <AiTracePanel trace={trace} />}
     </>

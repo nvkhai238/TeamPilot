@@ -37,12 +37,17 @@ export function TaskEditor({ task, tasks, rubric, onSave }: TaskEditorProps) {
     const requiredSkillName = value('requiredSkillName');
     const acceptanceCriteria = value('acceptanceCriteria').split('\n').map((line) => line.trim()).filter(Boolean);
     const effortHours = Number(value('effortHours'));
+    const requiredSkillLevel = Number(value('requiredSkillLevel'));
     if (!title || !milestone || !requiredSkillName || !acceptanceCriteria.length) {
       setError('Hãy điền tên, mốc hoàn thành, kỹ năng và ít nhất một tiêu chí nghiệm thu.');
       return;
     }
     if (!Number.isFinite(effortHours) || effortHours <= 0) {
       setError('Thời lượng phải lớn hơn 0 giờ.');
+      return;
+    }
+    if (!Number.isInteger(requiredSkillLevel) || requiredSkillLevel < 1 || requiredSkillLevel > 5) {
+      setError('Mức kỹ năng phải là số nguyên từ 1 đến 5.');
       return;
     }
 
@@ -54,7 +59,7 @@ export function TaskEditor({ task, tasks, rubric, onSave }: TaskEditorProps) {
       milestone,
       effortHours,
       requiredSkillName,
-      requiredSkillLevel: Number(value('requiredSkillLevel')),
+      requiredSkillLevel,
       acceptanceCriteria,
       dependencies: data.getAll('dependencies').map(String),
       linkedRubricId: criterion?.id ?? '',
@@ -89,7 +94,7 @@ export function TaskEditor({ task, tasks, rubric, onSave }: TaskEditorProps) {
         <input name="requiredSkillName" required defaultValue={task.requiredSkillName} className={fieldStyle} />
       </label>
       <label>Mức kỹ năng (1–5)
-        <input type="number" min="1" max="5" name="requiredSkillLevel" required defaultValue={task.requiredSkillLevel} className={fieldStyle} />
+        <input type="number" min="1" max="5" step="1" name="requiredSkillLevel" required defaultValue={task.requiredSkillLevel} className={fieldStyle} />
       </label>
       <label className="sm:col-span-2">Tiêu chí chấm điểm
         <select name="rubric" defaultValue={task.linkedRubricId} className={fieldStyle}>
