@@ -74,7 +74,7 @@ export function StepImportBrief({
 
   return (
     <div className="space-y-5">
-      <StepHeader title="Nhập đề bài" description="Tải lên PDF hoặc dán đề bài để AI trích xuất yêu cầu, rubric và hạn nộp." trace={trace}>
+      <StepHeader title="Nhập đề bài" description="Tải lên PDF, dán đề bài hoặc kết hợp cả hai để AI đối chiếu yêu cầu, rubric và hạn nộp." trace={trace}>
         <button
           type="button"
           onClick={onLoadDemo}
@@ -120,7 +120,9 @@ export function StepImportBrief({
                     ? 'Đang đọc tệp PDF...'
                     : isDraggingFile
                     ? 'Thả tệp PDF vào đây để tải lên'
-                    : uploadedFileName || 'Kéo thả hoặc chọn tệp đề bài PDF'}
+                    : uploadedFileName
+                    ? `Đã đính kèm: ${uploadedFileName} (AI sẽ đọc trực tiếp tệp này)`
+                    : 'Kéo thả hoặc chọn tệp đề bài PDF (tùy chọn)'}
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">
                   Định dạng .pdf · Tối đa 3 MB
@@ -172,7 +174,7 @@ export function StepImportBrief({
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <label htmlFor="brief-textarea" className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-              Nội dung đề bài
+              Nội dung đề bài hoặc ghi chú bổ sung <span className="font-normal text-slate-500 dark:text-slate-400">(tùy chọn nếu đã tải PDF)</span>
             </label>
             <button
               type="button"
@@ -191,7 +193,7 @@ export function StepImportBrief({
             value={rawBriefText}
             readOnly={isAnalyzing}
             onChange={(e) => onChangeBriefText(e.target.value)}
-            placeholder="Dán đề bài hoặc thêm ghi chú cho tệp PDF."
+            placeholder="Dán nội dung đề bài hoặc thêm thông báo đính chính của BTC để AI đối chiếu cùng tệp PDF."
             className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
           />
           <div className="flex flex-wrap justify-between gap-x-3 text-xs text-slate-600 dark:text-slate-400">
