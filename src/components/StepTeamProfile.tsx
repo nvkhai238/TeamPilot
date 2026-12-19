@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Trash2, UserPlus } from 'lucide-react';
+import { ArrowRight, Sparkles, Trash2, UserPlus } from 'lucide-react';
 import { MemberCvImport } from './MemberCvImport.tsx';
 import { StepFooterNav } from './StepFooterNav.tsx';
 import { StepHeader } from './StepHeader.tsx';
@@ -216,8 +216,9 @@ export function StepTeamProfile({
                     aria-expanded={cvMemberId === member.id}
                     aria-controls={cvMemberId === member.id ? `cv-${member.id}` : undefined}
                     onClick={() => setCvMemberId(cvMemberId === member.id ? null : member.id)}
-                    className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800/80 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/70"
                   >
+                    <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
                     Điền từ CV
                   </button>
                 </div>

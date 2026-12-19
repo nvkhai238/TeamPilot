@@ -252,7 +252,14 @@ export function StepCompetitionAnalysis({
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1">
-                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-50">{cf.field}</div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-slate-900 dark:text-slate-50">{cf.field}</span>
+                      {!cf.confirmed && (
+                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-900/60 dark:text-amber-200">
+                          Cần xác nhận
+                        </span>
+                      )}
+                    </div>
                     <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">{cf.description}</p>
                   </div>
                   {cf.confirmed ? (
@@ -261,7 +268,7 @@ export function StepCompetitionAnalysis({
                       <span>Đã xác nhận</span>
                     </span>
                   ) : (
-                    <button type="button" onClick={() => onConfirmConflict(cf.id)} className="action-secondary">
+                    <button type="button" onClick={() => onConfirmConflict(cf.id)} className="action-primary">
                       Xác nhận hướng xử lý
                     </button>
                   )}
@@ -288,10 +295,40 @@ export function StepCompetitionAnalysis({
 
       {!isEditing ? (
         <>
-          {/* Clean Summary View for 3-minute Demo & Fast Reading */}
+          {/* Quick Scannable KPI Strip + Summary View */}
+          <section
+            aria-label="Chỉ số tóm tắt cuộc thi"
+            className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+          >
+            <div className="surface-card p-3.5">
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Tổng trọng số Rubric</div>
+              <div className={`mt-1 font-mono text-xl font-bold tabular-nums ${totalWeight === 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                {totalWeight}%
+              </div>
+            </div>
+            <div className="surface-card p-3.5">
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Sản phẩm cần nộp</div>
+              <div className="mt-1 font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-slate-50">
+                {analysis.deliverables.length} mục
+              </div>
+            </div>
+            <div className="surface-card p-3.5">
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Kỹ năng yêu cầu</div>
+              <div className="mt-1 font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-slate-50">
+                {analysis.requiredSkills.length} kỹ năng
+              </div>
+            </div>
+            <div className="surface-card p-3.5">
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Xung đột tài liệu</div>
+              <div className={`mt-1 font-mono text-xl font-bold tabular-nums ${unconfirmedConflicts.length > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                {unconfirmedConflicts.length > 0 ? `${unconfirmedConflicts.length} cần xác nhận` : 'Đã rõ'}
+              </div>
+            </div>
+          </section>
+
           <section
             aria-label="Thông tin chung cuộc thi"
-            className="grid gap-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:grid-cols-3 sm:p-5"
+            className="surface-card grid gap-4 p-4 sm:grid-cols-3 sm:p-5"
           >
             <div>
               <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Tên cuộc thi</div>

@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react';
 import {
+  Check,
   ClipboardCheck,
   FileSearch,
   FileUp,
   Kanban,
   LayoutGrid,
   ListChecks,
+  Lock,
   RotateCcw,
   ShieldAlert,
   Users,
@@ -75,6 +77,13 @@ export function SidebarNav({
     return hasAnalysis;
   };
 
+  const isStepCompleted = (step: (typeof STEP_ITEMS)[number]['id']): boolean => {
+    if (step === 'import' || step === 'analysis') return hasAnalysis;
+    if (step === 'team' || step === 'skillgap') return hasAnalysis && hasMembers;
+    if (step === 'plan') return hasTasks;
+    return false;
+  };
+
   const navContent = (
     <div className="flex min-h-full flex-col justify-between gap-6 bg-white px-4 py-5 dark:bg-slate-900">
       <div className="space-y-6">
@@ -99,6 +108,7 @@ export function SidebarNav({
             const Icon = item.icon;
             const active = activeStep === item.id;
             const enabled = isStepEnabled(item.id);
+            const completed = !active && isStepCompleted(item.id);
             return (
               <button
                 key={item.id}
@@ -109,19 +119,37 @@ export function SidebarNav({
                   onCloseMobile();
                 }}
                 aria-current={active ? 'step' : undefined}
-                className={`flex w-full items-center gap-2.5 rounded-lg border px-2.5 py-2.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 ${
+                className={`relative flex w-full items-center gap-2.5 rounded-lg border px-2.5 py-2.5 text-left text-sm transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 ${
                   active
-                    ? 'border-blue-200 bg-blue-50 font-semibold text-blue-700 dark:border-blue-800/80 dark:bg-blue-950/70 dark:text-blue-300'
+                    ? 'border-blue-300 bg-blue-50 font-semibold text-blue-800 shadow-xs dark:border-blue-500/60 dark:bg-blue-950/80 dark:text-blue-200'
                     : enabled
-                    ? 'border-transparent text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-slate-50'
-                    : 'cursor-not-allowed border-transparent text-slate-400 dark:text-slate-600'
+                    ? 'cursor-pointer border-transparent text-slate-700 hover:border-slate-200 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-200 dark:hover:border-slate-800 dark:hover:bg-slate-800/80 dark:hover:text-white'
+                    : 'cursor-not-allowed border-transparent text-slate-400/80 dark:text-slate-600'
                 }`}
               >
-                <span className="font-mono text-xs tabular-nums" aria-hidden="true">
-                  {index + 1}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-y-1.5 left-0 w-1 rounded-r-full bg-blue-600 dark:bg-blue-400"
+                  />
+                )}
+                <span
+                  className={`flex size-5 shrink-0 items-center justify-center rounded-md font-mono text-xs font-semibold tabular-nums ${
+                    active
+                      ? 'bg-blue-600 text-white dark:bg-blue-500'
+                      : completed
+                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300'
+                      : enabled
+                      ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                      : 'bg-slate-100/60 text-slate-400 dark:bg-slate-900 dark:text-slate-600'
+                  }`}
+                  aria-hidden="true"
+                >
+                  {completed ? <Check className="size-3" /> : index + 1}
                 </span>
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{item.label}</span>
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                {!enabled && <Lock className="size-3 shrink-0 opacity-60" aria-hidden="true" />}
               </button>
             );
           })}

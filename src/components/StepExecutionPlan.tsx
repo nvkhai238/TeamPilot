@@ -252,7 +252,7 @@ export function StepExecutionPlan({
 
                   <div className="grid gap-4 border-t border-slate-200 pt-4 dark:border-slate-800 lg:grid-cols-12">
                     {/* "Vì sao chọn người này" */}
-                    <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950/60 lg:col-span-7">
+                    <div className="space-y-2 rounded-lg border border-slate-200 border-s-4 border-s-blue-500 bg-slate-50 p-3.5 dark:border-slate-800 dark:border-s-blue-500 dark:bg-slate-950/60 lg:col-span-7">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
                         <Info className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
                         <span>Vì sao chọn người này</span>

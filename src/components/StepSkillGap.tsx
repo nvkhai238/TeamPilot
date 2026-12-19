@@ -300,7 +300,7 @@ export function StepSkillGap({
                                   aria-label={`${gap.skillName} · ${m.name} · Mức ${lv}/5 · ${cell.label}`}
                                   aria-controls="skill-gap-detail"
                                   aria-pressed={isCellActive}
-                                  className={`inline-flex min-h-10 w-full items-center justify-center gap-1 rounded-md border px-1 py-1.5 font-mono text-sm font-semibold tabular-nums ${cell.cellBg} ${cell.textClass} ${
+                                  className={`inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-1 rounded-md border px-1 py-1.5 font-mono text-sm font-semibold tabular-nums transition-all hover:scale-[1.03] hover:ring-2 hover:ring-blue-400/70 ${cell.cellBg} ${cell.textClass} ${
                                     isCellActive
                                       ? 'ring-2 ring-blue-500 ring-offset-1 ring-offset-white dark:ring-offset-slate-900'
                                       : ''
@@ -321,7 +321,7 @@ export function StepSkillGap({
             </section>
 
             {/* Inspector Panel */}
-            <section ref={detailRef} id="skill-gap-detail" tabIndex={-1} aria-label="Giải thích kỹ năng" className="self-start rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5">
+            <section ref={detailRef} id="skill-gap-detail" tabIndex={-1} aria-label="Giải thích kỹ năng" className="surface-card self-start p-4 sm:p-5">
               {selectedGap ? (
                 <div className="space-y-4">
                   <div>

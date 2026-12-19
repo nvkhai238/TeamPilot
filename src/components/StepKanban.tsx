@@ -22,10 +22,10 @@ interface StepKanbanProps {
 
 const TASK_DRAG_TYPE = 'application/x-teampilot-task';
 
-const COLUMNS: Array<{ id: TaskStatus; label: string }> = [
-  { id: 'todo', label: 'Cần làm (Todo)' },
-  { id: 'doing', label: 'Đang làm (Doing)' },
-  { id: 'done', label: 'Hoàn thành (Done)' },
+const COLUMNS: Array<{ id: TaskStatus; label: string; dotClass: string }> = [
+  { id: 'todo', label: 'Cần làm (Todo)', dotClass: 'bg-slate-400 dark:bg-slate-500' },
+  { id: 'doing', label: 'Đang làm (Doing)', dotClass: 'bg-blue-500 dark:bg-blue-400' },
+  { id: 'done', label: 'Hoàn thành (Done)', dotClass: 'bg-emerald-500 dark:bg-emerald-400' },
 ];
 
 export function StepKanban({
@@ -37,6 +37,7 @@ export function StepKanban({
   onNextStep,
 }: StepKanbanProps) {
   const [memberFilter, setMemberFilter] = useState<string>('all');
+  const [dragOverCol, setDragOverCol] = useState<TaskStatus | null>(null);
 
   const progress = computeKanbanProgress(tasks);
   const workloads = computeMemberWorkloads(tasks, members, planningDays);
@@ -114,6 +115,7 @@ export function StepKanban({
       <div className="grid gap-4 md:grid-cols-3">
         {COLUMNS.map((col) => {
           const colTasks = visibleTasks.filter((t) => t.status === col.id);
+          const isDropTarget = dragOverCol === col.id;
           return (
             <section
               key={col.id}
@@ -121,9 +123,16 @@ export function StepKanban({
                 if (e.dataTransfer.types.includes(TASK_DRAG_TYPE)) {
                   e.preventDefault();
                   e.dataTransfer.dropEffect = 'move';
+                  if (dragOverCol !== col.id) setDragOverCol(col.id);
+                }
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  setDragOverCol((prev) => (prev === col.id ? null : prev));
                 }
               }}
               onDrop={(e) => {
+                setDragOverCol(null);
                 const taskId = e.dataTransfer.getData(TASK_DRAG_TYPE);
                 if (taskId) {
                   e.preventDefault();
@@ -131,11 +140,18 @@ export function StepKanban({
                 }
               }}
               aria-label={col.label}
-              className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-slate-100/70 p-3 dark:border-slate-800 dark:bg-slate-900/60 md:min-h-80 xl:p-4"
+              className={`flex min-w-0 flex-col rounded-xl border p-3 transition-colors md:min-h-80 xl:p-4 ${
+                isDropTarget
+                  ? 'border-2 border-dashed border-blue-500 bg-blue-50/70 dark:border-blue-400 dark:bg-blue-950/40'
+                  : 'border-slate-200 bg-slate-100/70 dark:border-slate-800 dark:bg-slate-900/60'
+              }`}
             >
               <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">{col.label}</h2>
-                <span className="font-mono text-xs font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+                <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <span className={`size-2 rounded-full ${col.dotClass}`} aria-hidden="true" />
+                  {col.label}
+                </h2>
+                <span className="rounded-md bg-white/80 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                   {colTasks.length}
                 </span>
               </div>
@@ -162,7 +178,8 @@ export function StepKanban({
                         e.dataTransfer.effectAllowed = 'move';
                         e.dataTransfer.setData(TASK_DRAG_TYPE, task.id);
                       }}
-                      className="space-y-2.5 rounded-lg border border-slate-200 bg-white p-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-slate-800 dark:bg-slate-950/90 dark:focus-visible:outline-blue-400"
+                      onDragEnd={() => setDragOverCol(null)}
+                      className="cursor-grab space-y-2.5 rounded-lg border border-slate-200 bg-white p-3.5 shadow-xs transition-all hover:border-slate-300 hover:shadow-sm active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-slate-800 dark:bg-slate-950/90 dark:hover:border-slate-700 dark:focus-visible:outline-blue-400"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="text-xs text-slate-500 dark:text-slate-400">

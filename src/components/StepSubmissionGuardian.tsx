@@ -1,4 +1,5 @@
-import { AlertCircle, AlertTriangle, CheckCircle2, Clock, Download, ShieldCheck } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Check, CheckCircle2, Clock, Download, HelpCircle, ShieldCheck, XCircle } from 'lucide-react';
+import { ProgressBar } from './ProgressBar.tsx';
 import { StepFooterNav } from './StepFooterNav.tsx';
 import { StepHeader } from './StepHeader.tsx';
 import type {
@@ -23,18 +24,22 @@ interface StepSubmissionGuardianProps {
 
 const STATUS_OPTIONS: Array<{
   value: ChecklistStatus;
+  icon: typeof XCircle;
   activeClass: string;
 }> = [
   {
     value: 'Missing',
+    icon: XCircle,
     activeClass: 'border-red-300 bg-red-50 font-semibold text-red-800 dark:border-red-700 dark:bg-red-950/70 dark:text-red-200',
   },
   {
     value: 'Not verified',
+    icon: HelpCircle,
     activeClass: 'border-amber-300 bg-amber-50 font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200',
   },
   {
     value: 'User-confirmed',
+    icon: Check,
     activeClass: 'border-emerald-300 bg-emerald-50 font-semibold text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-200',
   },
 ];
@@ -68,23 +73,42 @@ export function StepSubmissionGuardian({
         </button>
       </StepHeader>
 
-      <div role="status" className={`flex items-start gap-2 rounded-lg border p-3 text-sm font-semibold ${
+      <div role="status" className={`space-y-2.5 rounded-xl border p-4 text-sm font-semibold ${
         readiness.isReadyToSubmit
           ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-200'
           : 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200'
       }`}>
-        {readiness.isReadyToSubmit ? (
-          <>
-            <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            Đã xác nhận các mục bắt buộc
-          </>
-        ) : (
-          <>
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            {checklist.length === 0 && readiness.unconfirmedConflicts === 0
-              ? 'Chưa có hạng mục để rà soát.'
-              : `Còn ${readiness.requiredIncomplete} mục bắt buộc và ${readiness.unconfirmedConflicts} mâu thuẫn cần xác nhận.`}
-          </>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-start gap-2">
+            {readiness.isReadyToSubmit ? (
+              <>
+                <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>Đã xác nhận các mục bắt buộc</span>
+              </>
+            ) : (
+              <>
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {checklist.length === 0 && readiness.unconfirmedConflicts === 0
+                    ? 'Chưa có hạng mục để rà soát.'
+                    : `Còn ${readiness.requiredIncomplete} mục bắt buộc và ${readiness.unconfirmedConflicts} mâu thuẫn cần xác nhận.`}
+                </span>
+              </>
+            )}
+          </div>
+          {readiness.total > 0 && (
+            <span className="font-mono text-xs tabular-nums">
+              {readiness.confirmedCount}/{readiness.total} mục
+            </span>
+          )}
+        </div>
+        {readiness.total > 0 && (
+          <ProgressBar
+            ariaLabel="Tỷ lệ hoàn thành checklist nộp bài"
+            value={readiness.confirmedCount}
+            max={readiness.total}
+            className="h-2 w-full"
+          />
         )}
       </div>
 
@@ -209,18 +233,20 @@ export function StepSubmissionGuardian({
                 >
                   {STATUS_OPTIONS.map((opt) => {
                     const isActive = item.status === opt.value;
+                    const StatusIcon = opt.icon;
                     return (
                       <button
                         key={opt.value}
                         type="button"
                         aria-pressed={isActive}
                         onClick={() => updateItem(item.id, { status: opt.value })}
-                        className={`rounded-lg border min-h-9 px-3 py-1.5 text-sm transition-colors whitespace-nowrap ${
+                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border min-h-9 px-3 py-1.5 text-sm transition-colors whitespace-nowrap ${
                           isActive
                             ? opt.activeClass
                             : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
                         }`}
                       >
+                        <StatusIcon className="size-3.5 shrink-0" aria-hidden="true" />
                         {CHECKLIST_STATUS_LABELS[opt.value]}
                       </button>
                     );

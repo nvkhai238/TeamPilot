@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { AlertTriangle, ArrowRight, ClipboardCheck, FileSearch, Loader2, Play, ShieldAlert, Upload } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardCheck, FileSearch, Loader2, Play, ShieldAlert, Upload } from 'lucide-react';
 import { StepHeader } from './StepHeader.tsx';
 import { DEMO_BRIEF_TEXT } from '../data/demoHackHustly.ts';
 import type { AiTrace } from '../types/teampilot.ts';
@@ -32,26 +32,39 @@ export function StepImportBrief({
 }: StepImportBriefProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const [isReadingFile, setIsReadingFile] = useState(false);
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const input = e.currentTarget;
-    const file = input.files?.[0];
-    if (!file) return;
+  const processFile = async (file: File) => {
     onChangeUploadedFile(null, null);
     setFileError(null);
 
     setIsReadingFile(true);
     const result = await readPdfUpload(file);
-    if (fileInputRef.current?.files?.[0] !== file) return;
     setIsReadingFile(false);
     if ('error' in result) {
-      input.value = '';
+      if (fileInputRef.current) fileInputRef.current.value = '';
       setFileError(result.error);
     } else {
       onChangeUploadedFile(result.fileName, result.pdfBase64);
     }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    await processFile(file);
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingFile(false);
+    if (isAnalyzing) return;
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    await processFile(file);
   };
 
   const briefLength = rawBriefText.trim().length;
@@ -74,19 +87,43 @@ export function StepImportBrief({
       </StepHeader>
 
       <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
-        <section aria-label="Tài liệu cuộc thi" className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-6 lg:col-span-8">
-        <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-950/60">
+        <section aria-label="Tài liệu cuộc thi" className="surface-card space-y-4 p-4 sm:p-6 lg:col-span-8">
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!isAnalyzing) setIsDraggingFile(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) setIsDraggingFile(false);
+          }}
+          onDrop={handleDrop}
+          className={`rounded-xl border-2 border-dashed p-4 transition-colors ${
+            isDraggingFile
+              ? 'border-blue-500 bg-blue-50/80 dark:border-blue-400 dark:bg-blue-950/50'
+              : uploadedFileName
+              ? 'border-emerald-400/70 bg-emerald-50/40 dark:border-emerald-700/80 dark:bg-emerald-950/25'
+              : 'border-slate-300 bg-slate-50/90 hover:border-blue-400/70 dark:border-slate-700 dark:bg-slate-950/60 dark:hover:border-blue-600/70'
+          }`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-                <Upload className="h-4 w-4" />
+              <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${
+                uploadedFileName
+                  ? 'border-emerald-300 bg-emerald-100 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                  : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+              }`}>
+                {uploadedFileName ? <CheckCircle2 className="h-4 w-4" /> : <Upload className="h-4 w-4" />}
               </div>
               <div>
                 <div className="wrap-anywhere text-sm font-medium text-slate-900 dark:text-slate-100" role="status">
-                  {isReadingFile ? 'Đang đọc tệp PDF...' : uploadedFileName || 'Đề bài PDF'}
+                  {isReadingFile
+                    ? 'Đang đọc tệp PDF...'
+                    : isDraggingFile
+                    ? 'Thả tệp PDF vào đây để tải lên'
+                    : uploadedFileName || 'Kéo thả hoặc chọn tệp đề bài PDF'}
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">
-                  Tối đa 3 MB
+                  Định dạng .pdf · Tối đa 3 MB
                 </div>
               </div>
             </div>
@@ -213,7 +250,7 @@ export function StepImportBrief({
 
         <aside
           aria-label="Tóm tắt quy trình TeamPilot"
-          className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5 lg:col-span-4"
+          className="surface-card space-y-4 p-4 sm:p-5 lg:col-span-4"
         >
           <div>
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
