@@ -194,7 +194,7 @@ export interface TaskReassignmentWarning {
   messages: string[];
 }
 
-export type AiProvider = '9router' | 'Gemini' | 'OpenRouter' | 'Groq';
+export type AiProvider = '9router' | 'Gemini' | 'DeepSeek' | 'OpenRouter' | 'Groq';
 
 export interface AiTraceStep {
   provider: AiProvider;

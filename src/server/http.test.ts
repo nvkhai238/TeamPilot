@@ -95,10 +95,11 @@ test('health exposes provider names and production headers, and API misses retur
   process.env.GEMINI_API_KEY_1 = 'test-gemini-one';
   process.env.GEMINI_API_KEY_2 = 'test-gemini-two';
   process.env.GEMINI_API_KEY = 'test-gemini-plain';
+  process.env.DEEPSEEK_API_KEY = 'test-deepseek';
   process.env.OPEN_ROUTER_API_KEY = 'test-fallback';
   process.env.GROQ_API_KEY = 'test-groq';
   const configured = await request('/api/health');
-  assert.deepEqual(configured.json(), { ok: true, aiConfigured: true, providers: ['9router', 'Gemini x3', 'OpenRouter', 'Groq'] });
+  assert.deepEqual(configured.json(), { ok: true, aiConfigured: true, providers: ['9router', 'Gemini x3', 'DeepSeek', 'OpenRouter', 'Groq'] });
 
   const missing = await request('/api/missing');
   assert.equal(missing.status, 404);

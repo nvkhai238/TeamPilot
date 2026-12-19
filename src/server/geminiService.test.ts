@@ -14,6 +14,9 @@ const ENV_KEYS = [
   'NINEROUTER_MODEL',
   'GEMINI_API_KEY',
   'GEMINI_MODEL',
+  'DEEPSEEK_BASE_URL',
+  'DEEPSEEK_API_KEY',
+  'DEEPSEEK_MODEL',
   'OPEN_ROUTER_API_KEY',
   'OPEN_ROUTER_MODEL',
   'GROQ_API_KEY',
@@ -628,4 +631,51 @@ test('a timeout skips redundant model keys when another provider is available', 
     assert.deepEqual(trace.steps.map(({ provider }) => provider), ['Gemini', 'OpenRouter']);
     assert.equal(trace.finalProvider, 'OpenRouter');
   });
+});
+
+test('DeepSeek uses json_object directly, skips deepseek-chat for PDFs, and formats PDFs for deepseek-flash', async () => {
+  const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+
+  await withStubbedEnvAndFetch(
+    { DEEPSEEK_API_KEY: 'ds-key' },
+    (async (url, init) => {
+      calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return modelReply('{"ok":true}');
+    }) as typeof fetch,
+    async () => {
+      const trace = emptyTrace();
+      const res = await callChatJson(CHAT_REQUEST, undefined, trace);
+      assert.equal(res, '{"ok":true}');
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url, 'https://api.deepseek.com/v1/chat/completions');
+      assert.equal(calls[0].body.model, 'deepseek-chat');
+      assert.deepEqual(calls[0].body.response_format, { type: 'json_object' });
+      assert.equal('reasoning_effort' in calls[0].body, false);
+      assert.equal(trace.steps[0]?.provider, 'DeepSeek');
+      assert.equal(trace.steps[0]?.jsonFallback, false);
+
+      // deepseek-chat is text-only, so PDF requests without a multimodal fallback fail cleanly
+      await assert.rejects(callChatJson({ ...CHAT_REQUEST, pdfBase64: TEST_PDF }));
+      assert.equal(calls.length, 1);
+    }
+  );
+
+  await withStubbedEnvAndFetch(
+    { DEEPSEEK_API_KEY: 'ds-key', DEEPSEEK_MODEL: 'deepseek-flash' },
+    (async (url, init) => {
+      calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return modelReply('{"ok":true}');
+    }) as typeof fetch,
+    async () => {
+      await callChatJson({ ...CHAT_REQUEST, pdfBase64: TEST_PDF, fileName: 'brief.pdf' });
+      const last = calls.at(-1)!;
+      assert.equal(last.body.model, 'deepseek-flash');
+      assert.equal(last.body.reasoning_effort, 'low');
+      const messages = last.body.messages as Array<{ content: unknown }>;
+      assert.deepEqual(messages[1].content, [
+        { type: 'file', file_data: `data:application/pdf;base64,${TEST_PDF}`, filename: 'brief.pdf' },
+        { type: 'text', text: 'hello' },
+      ]);
+    }
+  );
 });

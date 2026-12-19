@@ -67,6 +67,19 @@ function getProviders(rotateGemini = false): ChatProvider[] {
     });
   }
 
+  const deepSeekKey = process.env.DEEPSEEK_API_KEY?.trim() ?? '';
+  if (deepSeekKey) {
+    providers.push({
+      name: 'DeepSeek',
+      baseUrl: (process.env.DEEPSEEK_BASE_URL?.trim() || 'https://api.deepseek.com/v1').replace(
+        /\/+$/,
+        ''
+      ),
+      apiKey: deepSeekKey,
+      model: process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-chat',
+    });
+  }
+
   const openRouterKey = process.env.OPEN_ROUTER_API_KEY?.trim() ?? '';
   if (openRouterKey) {
     providers.push({
@@ -120,7 +133,10 @@ export async function callChatJson(params: {
   fileName?: string;
   schema: Record<string, unknown>;
 }, deadline = createDeadline(), trace?: AiTrace): Promise<string> {
-  const providers = getProviders(true).filter((provider) => !params.pdfBase64 || provider.name !== 'Groq');
+  const supportsPdf = (provider: ChatProvider) =>
+    provider.name !== 'Groq' &&
+    !(provider.name === 'DeepSeek' && /^deepseek-(chat|reasoner)$/i.test(provider.model));
+  const providers = getProviders(true).filter((provider) => !params.pdfBase64 || supportsPdf(provider));
   if (providers.length === 0) {
     throw new Error('AI_API_KEY_MISSING');
   }
@@ -129,10 +145,13 @@ export async function callChatJson(params: {
     ? `data:application/pdf;base64,${params.pdfBase64.replace(/^data:application\/pdf;base64,/i, '')}`
     : '';
   // Gemini's OpenAI-compatible API rejects "file" parts but reads a PDF data URI sent as image_url.
+  // DeepSeek multimodal models use top-level file_data/filename on "file" content blocks.
   const userContentFor = (provider: ChatProvider) => pdfDataUri
     ? [
         provider.name === 'Gemini'
           ? { type: 'image_url', image_url: { url: pdfDataUri } }
+          : provider.name === 'DeepSeek'
+          ? { type: 'file', file_data: pdfDataUri, filename: params.fileName || 'document.pdf' }
           : { type: 'file', file: { filename: params.fileName || 'document.pdf', file_data: pdfDataUri } },
         { type: 'text', text: params.userText },
       ]
@@ -156,15 +175,25 @@ export async function callChatJson(params: {
     const timeout = hasAlternative ? FALLBACK_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
     remainingBudget(deadline);
     const endpoint = `${provider.baseUrl}/chat/completions`;
+    const usesJsonObjectOnly = provider.name === 'DeepSeek';
     for (const jsonFallback of [false, true]) {
       let startedAt: number | undefined;
       let signal: AbortSignal | undefined;
       let status: AiTraceStep['status'] = 'network_error';
       let outcome: AiTraceStep['outcome'] = 'network_error';
       try {
-        const response_format = jsonFallback ? { type: 'json_object' } : schemaFormat;
+        const response_format = jsonFallback || usesJsonObjectOnly ? { type: 'json_object' } : schemaFormat;
+        const omitReasoningEffort =
+          provider.name === 'DeepSeek' && (jsonFallback || /^deepseek-chat$/i.test(provider.model));
+        const canRetry400 = !usesJsonObjectOnly || !omitReasoningEffort;
         // Low reasoning keeps structured calls well under the timeout.
-        const body = JSON.stringify({ model: provider.model, messages: messagesFor(provider), response_format, reasoning_effort: 'low', stream: false });
+        const body = JSON.stringify({
+          model: provider.model,
+          messages: messagesFor(provider),
+          response_format,
+          ...(omitReasoningEffort ? {} : { reasoning_effort: 'low' }),
+          stream: false,
+        });
         signal = AbortSignal.timeout(Math.min(timeout, Math.ceil(remainingBudget(deadline))));
         if (trace) startedAt = performance.now();
         const response = await fetch(endpoint, {
@@ -177,7 +206,7 @@ export async function callChatJson(params: {
         if (!response.ok) {
           outcome = 'http_error';
           await response.body?.cancel().catch(() => {});
-          if (status === 400 && !jsonFallback) continue;
+          if (status === 400 && !jsonFallback && canRetry400) continue;
           lastHttpStatus = status;
           break;
         }

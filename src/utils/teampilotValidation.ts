@@ -24,7 +24,7 @@ export function isNumberInRange(value: unknown, min: number, max: number): value
 }
 
 function isAiProvider(value: unknown): value is AiProvider {
-  return value === '9router' || value === 'Gemini' || value === 'OpenRouter' || value === 'Groq';
+  return value === '9router' || value === 'Gemini' || value === 'DeepSeek' || value === 'OpenRouter' || value === 'Groq';
 }
 
 function isAiTraceStep(value: unknown): value is AiTraceStep {
